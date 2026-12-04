@@ -4,6 +4,8 @@ import csv
 import json
 from tempfile import NamedTemporaryFile
 import tkinter as tk
+from functools import lru_cache
+from types import MappingProxyType
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -12,13 +14,24 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
-    from .nifti_measure import aligned, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
+    from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
-    from nifti_measure import aligned, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
+    from nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 
 
-def slice_projection(masks, affines, source, point):
-    result = measure_pair(masks, affines, source, point)
+def session_surfaces(masks):
+    """Keep at most two exact boundaries for this viewer session's read-only masks."""
+    @lru_cache(maxsize=2)
+    def triangles(role):
+        mesh = boundary(masks[role], role)
+        mesh.setflags(write=False)
+        return mesh
+
+    return triangles
+
+
+def slice_projection(masks, affines, source, point, triangles=None):
+    result = measure_pair(masks, affines, source, point, triangles)
     world = nib.affines.apply_affine(affines[source], point)
     inverse = np.linalg.inv(affines[source])
     end = nib.affines.apply_affine(inverse, result["closest_point_mm"])
@@ -91,7 +104,9 @@ def load_files(head, brain, structural):
     validate_head_extent(masks["head"])
     background = (load_background(structural, masks["head"].shape, affines["head"], code)
                   if structural else None)
-    return (masks, affines), background
+    for array in (*masks.values(), *affines.values()):
+        array.setflags(write=False)
+    return (MappingProxyType(masks), MappingProxyType(affines)), background
 
 
 def file_summary(paths):
@@ -124,6 +139,7 @@ class Viewer:
     def __init__(self, root, pair, source, point, background=None, paths=None):
         self.root = root
         self.pair = pair
+        self.triangles = session_surfaces(pair[0])
         self.background = background
         self.overlay = None
         root.title("Brain-Ruler · Research geometry")
@@ -198,6 +214,7 @@ class Viewer:
             return
 
         self.pair, self.background = pair, background
+        self.triangles = session_surfaces(pair[0])
         self.overlay = None
         depth = pair[0]["head"].shape[2]
         self.k.set(depth // 2)
@@ -265,7 +282,7 @@ class Viewer:
         self.clear()
         try:
             point = np.array([float(x) for x in self.point.get().split()])
-            result, world, end, k, _ = slice_projection(*self.pair, self.source.get(), point)
+            result, world, end, k, _ = slice_projection(*self.pair, self.source.get(), point, self.triangles)
         except ValueError as error:
             self.status.set(str(error))
             return

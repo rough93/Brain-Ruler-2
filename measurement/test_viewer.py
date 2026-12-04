@@ -52,6 +52,16 @@ class OpenFiles(unittest.TestCase):
                 nib.save(image, path)
             pair, background = load_files(*paths)
             view = Viewer(root, pair, "head", [.5, 4, 4], background, paths)
+            cache = view.triangles
+            cached_head = cache("head")
+            self.assertFalse(cached_head.flags.writeable)
+            self.assertFalse(pair[0]["head"].flags.writeable)
+            self.assertIs(cache("head"), cached_head)
+            from nifti_measure import measure_pair
+            for role, i in (("head", .5), ("brain", 1.5)):
+                point = [i, 4, 4]
+                self.assertEqual(measure_pair(*pair, role, point, cache),
+                                 measure_pair(*pair, role, point))
             before = (view.files.get(), view.status.get(), view.point.get())
             self.assertIn("1.000 mm", before[1])
             view.include_structural.set(True)
@@ -64,12 +74,15 @@ class OpenFiles(unittest.TestCase):
                     if rejected:
                         self.assertIn("binary", dialog.call_args.args[1])
                 self.assertIs(view.pair, pair)
+                self.assertIs(view.triangles("head"), cached_head)
                 self.assertEqual((view.files.get(), view.status.get(), view.point.get()), before)
             for structural in (False, True):
                 view.include_structural.set(structural)
                 with patch("viewer.filedialog.askopenfilename", side_effect=paths):
                     view.open_files()
                 root.update()
+                self.assertIsNot(view.triangles, cache)
+                self.assertEqual(view.triangles.cache_info().currsize, 0)
                 self.assertIsNone(view.overlay)
                 self.assertEqual(view.point.get(), "")
                 self.assertNotIn("distance", view.status.get())

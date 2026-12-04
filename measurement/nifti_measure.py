@@ -125,14 +125,18 @@ def load_pair(head, brain):
     return masks, affines
 
 
-def measure_pair(masks, affines, source, point):
+def measure_pair(masks, affines, source, point, triangles=None):
+    if triangles is None:
+        def triangles(role):
+            return boundary(masks[role], role)
+
     target = {"head": "brain", "brain": "head"}[source]
-    if measure(point, boundary(masks[source], source), affines[source])["distance_mm"] > 0.001:
+    if measure(point, triangles(source), affines[source])["distance_mm"] > 0.001:
         raise ValueError("point must lie on the selected source boundary")
     # Convert the source voxel point to the target frame even for sub-tolerance offsets.
     world = nib.affines.apply_affine(affines[source], point)
     query = nib.affines.apply_affine(np.linalg.inv(affines[target]), world)
-    result = measure(query, boundary(masks[target], target), affines[target])
+    result = measure(query, triangles(target), affines[target])
     return dict(source=source, target=target, **result)
 
 
