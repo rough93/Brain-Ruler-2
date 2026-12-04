@@ -130,3 +130,29 @@ From any directory, use `brain-ruler-measure` for triangle JSON,
 `brain-ruler-nifti` for binary masks, and `brain-ruler-viewer` for the
 slice viewer. Each accepts the same arguments as its source script.
 The wheel contains Python code. Pip installs its scientific dependencies.
+
+### Four-origin synthetic geometry prototype
+
+`synthetic_arcs.directed_arcs(origin, landmarks_mm, target_mm, radius_mm)`
+models a sphere centred at world (0,0,0) in RAS mm. Supply all five exact
+cardinal landmarks: left/right preauricular at −X/+X, nasion/inion at +Y/−Y,
+and Cz at +Z, each one radius from the centre. Targets must lie on the sphere
+strictly above its base. No landmark is inferred. Each returned arc carries
+its direction, exact spherical length in cm and 65 ordered XYZ display samples.
+
+Published CPC uses the scalp section through nasion, Cz and inion and the
+section through both preauricular landmarks and the target. Its two coordinates
+are fractions measured from nasion and the left preauricular landmark along
+their respective curves. See the Methods section of
+[Transcranial brain atlas](https://pmc.ncbi.nlm.nih.gov/articles/PMC6124906/).
+
+This prototype instead describes two consecutive lengths. Starting from
+nasion or inion, follow the upper midline arc to its intersection with the
+target section, then follow that section to the target. Starting from either
+ear, exchange the landmark pairs: the reference arc crosses Cz between the
+ears and the target section passes through nasion and inion. On this sphere
+both sections are great circles. The returned target remains the input world
+point for every origin. The ear-origin exchange is an experimental convention;
+these lengths are not CPC coordinates. No anatomical mesh, landmark detection
+or placement use is supported. Before GUI integration, review the route
+convention and define how to select or reject ambiguous plane/mesh intersections.
