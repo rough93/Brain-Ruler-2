@@ -20,3 +20,36 @@ Expected world endpoints are (-2, 25, 14) mm and (-2, 21, 14) mm respectively.
 Atlas copyright (C) 1993–2009 Louis Collins, McConnell Brain Imaging Centre,
 Montreal Neurological Institute, McGill University. Retain the copyright notice
 in all copies and consult the terms on the linked atlas page.
+
+### Sixth-generation atlas acquisition check (2026-12-04)
+
+McGill's NIfTI download returned HTTP 403. The [MNI model source at revision
+6cd510a](https://github.com/aces/mni-models_icbm152-nl/tree/6cd510a991215f9d35cbcd9c5f552f4b0b8e2394)
+identifies the same sixth-generation symmetric average and separately names the
+T1, head mask, and brain mask. Its volumes are MINC files tracked by Git LFS.
+The following ordinary retrieval selects only those three average volumes:
+
+```sh
+GIT_LFS_SKIP_SMUDGE=1 git clone --no-checkout https://github.com/aces/mni-models_icbm152-nl.git
+cd mni-models_icbm152-nl
+GIT_LFS_SKIP_SMUDGE=1 git checkout --detach 6cd510a991215f9d35cbcd9c5f552f4b0b8e2394
+git lfs pull --include='icbm_avg_152_t1_tal_nlin_symmetric_VI.mnc.gz,icbm_avg_152_t1_tal_nlin_symmetric_VI_headmask.mnc.gz,icbm_avg_152_t1_tal_nlin_symmetric_VI_mask.mnc.gz'
+```
+
+Expected SHA-256 identifiers from the pinned LFS pointers (compressed payloads):
+
+| Volume | Bytes | SHA-256 |
+| --- | ---: | --- |
+| T1 | 11105352 | 94f0c8fd5289bf74f0c02fbb148938c5be34142a61d9b69c91999ace99f976c3 |
+| Head | 68972 | b50d60ef774bb71c87ac18e4282ba5c2ad5b71c8bd4c2ac4c20a0e26499631f0 |
+| Brain | 64987 | 08fd3ede0d07cb5f4e9adf740811060ba8cf87d04f751d6f851e4927f2695373 |
+
+Only pointers were available here. Git LFS returned “Resource not accessible by
+integration”. The payload hashes, geometry and application import remain unverified.
+The upstream README describes a hole-filled brain mask including ventricular CSF.
+
+Retain the pinned distribution's COPYING file with any copies or conversions.
+It credits Copyright (C) 1993-2004 Louis Collins, McConnell Brain Imaging
+Centre, Montreal Neurological Institute, McGill University. Its permission to
+use, copy, modify and distribute requires retaining the copyright notice.
+McGill's NIfTI distribution page separately gives the 1993–2009 notice above.
