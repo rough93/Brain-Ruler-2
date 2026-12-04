@@ -100,3 +100,36 @@ class NiftiCLI(unittest.TestCase):
             run = self.query(source, (i, 4, 4))
             self.assertEqual(run.returncode, 2, run.stdout)
             self.assertIn("image edge", run.stderr)
+
+    def test_structural_grid_and_slice(self):
+        from viewer import load_background, slice_rgb
+        from nifti_measure import load_mask_grid
+
+        masks, affines, code = load_mask_grid(self.head, self.brain)
+        path = self.scene / "structural.nii.gz"
+        ref = affines["head"]
+        shape = masks["head"].shape
+        gray = load_background(path, shape, ref, code)
+        rgb = slice_rgb(masks, 4, gray)
+        np.testing.assert_array_equal(rgb[1, 4], [116, 158, 226])
+        np.testing.assert_array_equal(rgb[3, 4], [217, 153, 210])
+        np.testing.assert_array_equal(rgb[4, 4], np.repeat(gray[4, 4, 4], 3))
+        self.assertFalse(np.array_equal(rgb, slice_rgb(masks, 5, gray)))
+        original = path.read_bytes()
+        for changes, reason in [(dict(shift=2), "grid"), (dict(codes=(4, 0)), "frame"),
+                                (dict(codes=(2, 2), qshift=1), "conflicting"),
+                                (dict(data=np.full(shape, np.nan)), "finite"),
+                                (dict(data=np.zeros((2, 2, 2))), "grid")]:
+            path.write_bytes(original)
+            self.rewrite(path, **changes)
+            with self.assertRaisesRegex(ValueError, reason):
+                load_background(path, shape, ref, code)
+        path.write_bytes(original)
+        image = nib.load(path)
+        oblique = ref.copy()
+        oblique[2, 0] = 0.1
+        moved = nib.Nifti1Image(np.asarray(image.dataobj), oblique)
+        moved.header.set_xyzt_units("mm")
+        nib.save(moved, path)
+        with self.assertRaisesRegex(ValueError, "axial"):
+            load_background(path, shape, oblique, code)

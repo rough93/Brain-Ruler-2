@@ -17,7 +17,7 @@ def aligned(left, right, shape):
     return np.max(np.linalg.norm(delta, axis=1)) <= 0.001
 
 
-def load_mask(path):
+def load_volume(path):
     # Inspect stored codes before NiBabel's normal image-load header repairs.
     opener = gzip.open if str(path).lower().endswith(".gz") else open
     with opener(path, "rb") as stream:
@@ -31,7 +31,7 @@ def load_mask(path):
 
     shape = header.get_data_shape()
     if len(shape) != 3 or min(shape) <= 0:
-        raise ValueError(f"{path}: expected a nonempty 3D mask")
+        raise ValueError(f"{path}: expected a nonempty 3D volume")
     factor = {"mm": 1, "meter": 1000, "micron": 0.001}.get(header.get_xyzt_units()[0])
     if factor is None:
         raise ValueError(f"{path}: unknown spatial units")
@@ -56,7 +56,11 @@ def load_mask(path):
     image = nib.load(path)
     if not isinstance(image, (nib.Nifti1Image, nib.Nifti2Image)):
         raise ValueError(f"{path}: expected a single-file NIfTI")
-    data = np.asanyarray(image.dataobj)
+    return np.asanyarray(image.dataobj), affine, code
+
+
+def load_mask(path):
+    data, affine, code = load_volume(path)
     if data.dtype.kind not in "buif" or not np.all((data == 0) | (data == 1)):
         raise ValueError(f"{path}: expected binary values 0 and 1")
     mask = data.astype(bool)
@@ -89,7 +93,7 @@ def boundary(mask, role):
     return np.concatenate(faces)
 
 
-def load_pair(head, brain):
+def load_mask_grid(head, brain):
     masks = {}
     for label, path in (("head", head), ("brain", brain)):
         masks[label], affine, code = load_mask(path)
@@ -101,6 +105,11 @@ def load_pair(head, brain):
     if np.any(masks["brain"] & ~masks["head"]):
         raise ValueError("brain mask extends beyond head mask")
     affines = {"head": head_affine, "brain": affine}
+    return masks, affines, head_code
+
+
+def load_pair(head, brain):
+    masks, affines, _ = load_mask_grid(head, brain)
     return masks, affines
 
 

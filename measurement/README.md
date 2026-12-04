@@ -93,3 +93,24 @@ landmark, nasion, and inion. Draw two explicitly directed scalp-arc measurements
 in cm on the map. Switching origins must preserve target XYZ. When a required
 landmark is unavailable, show that state and leave the measurement unavailable
 without guessing its location. CPC and scalp-arc calculations are deferred.
+
+### Optional structural background
+
+Generate the nested-box example in a fresh directory, then run:
+
+```sh
+python measurement/viewer.py --head boxes/head.nii.gz --brain boxes/brain.nii.gz --structural boxes/structural.nii.gz --from head --point 0.5 4 4
+```
+
+The generated intensity ramp is synthetic. The optional volume must have finite
+real intensities and pass the same coded-affine, unit, shape and alignment checks
+as the masks. Structural mode supports orthogonal grids whose i–j planes are
+axial in NIfTI world space. Other orientations require upstream preparation.
+The viewer performs no registration or volume resampling.
+
+Use the k slider to browse slices. Structural slices preserve the physical pixel
+aspect ratio, with i increasing right and j down regardless of patient orientation.
+Grayscale uses the volume-wide 1st and 99th percentiles. Blue and mauve outline the
+head and brain masks on the displayed slice. Browsing keeps the 3D result and
+shows the projected segment only on the source slice. Omit the structural argument
+for the index-space mask view.

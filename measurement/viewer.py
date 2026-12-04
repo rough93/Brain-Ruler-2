@@ -5,8 +5,9 @@ from tkinter import ttk
 
 import nibabel as nib
 import numpy as np
+from scipy.ndimage import binary_erosion
 
-from nifti_measure import load_pair, measure_pair
+from nifti_measure import aligned, load_mask_grid, load_volume, measure_pair
 
 
 def slice_projection(masks, affines, source, point):
@@ -19,9 +20,41 @@ def slice_projection(masks, affines, source, point):
     return result, world, end, k, labels
 
 
+def load_background(path, shape, reference, frame_code):
+    data, affine, code = load_volume(path)
+    if data.shape != shape or code != frame_code or not aligned(reference, affine, shape):
+        raise ValueError("structural volume and masks must share a voxel grid and frame")
+    axes = reference[:3, :3] / np.linalg.norm(reference[:3, :3], axis=0)
+    if (not np.allclose(axes.T @ axes, np.eye(3), atol=1e-6)
+            or not np.allclose(axes[2, :2], 0, atol=1e-6)):
+        raise ValueError("structural view requires orthogonal axial i-j planes")
+    if data.dtype.kind not in "buif" or not np.isfinite(data).all():
+        raise ValueError("structural volume must contain finite real intensities")
+    low, high = np.percentile(data, [1, 99])
+    if low == high:
+        low, high = float(data.min()), float(data.max())
+    if low == high:
+        return np.zeros(shape, dtype=np.uint8)
+    return (255 * np.clip((data.astype(float) - low) / (high - low), 0, 1)).astype(np.uint8)
+
+
+def slice_rgb(masks, k, background):
+    head = masks["head"][:, :, k]
+    brain = masks["brain"][:, :, k]
+    if background is None:
+        palette = np.array([[21, 27, 36], [77, 99, 113], [179, 196, 202]], dtype=np.uint8)
+        return palette[head.astype(np.uint8) + brain]
+    pixels = np.repeat(background[:, :, k, None], 3, axis=2)
+    for mask, color in ((head, [116, 158, 226]), (brain, [217, 153, 210])):
+        pixels[mask & ~binary_erosion(mask)] = color
+    return pixels
+
+
 class Viewer:
-    def __init__(self, root, pair, source, point):
+    def __init__(self, root, pair, source, point, background=None):
         self.pair = pair
+        self.background = background
+        self.overlay = None
         root.title("Brain-Ruler · Research geometry")
         frame = ttk.Frame(root, padding=12)
         frame.pack()
@@ -42,7 +75,14 @@ class Viewer:
         self.view.pack(fill="x")
         self.status = tk.StringVar()
         ttk.Label(frame, textvariable=self.status, justify="left", wraplength=430).pack(anchor="w", pady=6)
-        ttk.Label(frame, text="Research geometry only · Mask slice in voxel coordinates").pack(anchor="w")
+        ttk.Label(frame, text="Research geometry · i increases right, j increases down").pack(anchor="w")
+        self.k = tk.IntVar(value=pair[0]["head"].shape[2] // 2)
+        self.slider = tk.Scale(frame, label="Axial slice k" if background is not None else "Voxel slice k",
+                               from_=0, to=pair[0]["head"].shape[2]-1, orient="horizontal",
+                               variable=self.k, command=lambda _: self.render())
+        self.slider.pack(fill="x")
+        if background is not None:
+            ttk.Label(frame, text="Blue · head outline     Mauve · brain outline").pack(anchor="w")
         self.point.trace_add("write", self.clear)
         direction.bind("<<ComboboxSelected>>", lambda _: self.draw())
         entry.bind("<Return>", lambda _: self.draw())
@@ -51,33 +91,48 @@ class Viewer:
             self.draw()
 
     def clear(self, *_):
-        self.view.delete("all")
+        self.overlay = None
+        self.render()
         self.status.set("Enter three coordinates on the selected source boundary.")
 
     def draw(self):
         self.clear()
         try:
             point = np.array([float(x) for x in self.point.get().split()])
-            result, world, end, k, labels = slice_projection(*self.pair, self.source.get(), point)
+            result, world, end, k, _ = slice_projection(*self.pair, self.source.get(), point)
         except ValueError as error:
             self.status.set(str(error))
             return
 
-        # Rasterize to a fixed viewport, preserving square index cells.
-        ni, nj = labels.shape
-        scale = min(380 / ni, 300 / nj)
-        w, h = max(1, round(ni * scale)), max(1, round(nj * scale))
+        self.overlay = (point, end, k)
+        self.k.set(k)
+        self.render()
+        self.show_result(result, world)
+
+    def render(self):
+        self.view.delete("all")
+        k = self.k.get()
+        rgb = slice_rgb(self.pair[0], k, self.background)
+        ni, nj = rgb.shape[:2]
+        di, dj = (1, 1) if self.background is None else nib.affines.voxel_sizes(self.pair[1]["head"])[:2]
+        scale = min(380 / (ni * di), 300 / (nj * dj))
+        w, h = max(1, round(ni * di * scale)), max(1, round(nj * dj * scale))
         left, top = (400 - w) / 2, (320 - h) / 2
         xs = np.minimum(((np.arange(w) + .5) * ni / w).astype(int), ni - 1)
         ys = np.minimum(((np.arange(h) + .5) * nj / h).astype(int), nj - 1)
-        palette = np.array([[21,27,36], [77,99,113], [179,196,202]], dtype=np.uint8)
-        pixels = palette[labels[xs[None, :], ys[:, None]]]
+        pixels = rgb[xs[None, :], ys[:, None]]
         self.image = tk.PhotoImage(data=f"P6\n{w} {h}\n255\n".encode() + pixels.tobytes(), format="PPM")
         self.view.create_image(left, top, anchor="nw", image=self.image)
+        if self.overlay is None or self.overlay[2] != k:
+            return
+        point, end, _ = self.overlay
         endpoints = [(left + (p[0]+.5)*w/ni, top + (p[1]+.5)*h/nj) for p in (point, end)]
         self.view.create_line(*endpoints, fill="#fff3ab", width=3)
         for (x, y), color in zip(endpoints, ("#ffae58", "#69e2d0")):
             self.view.create_oval(x-4, y-4, x+4, y+4, fill=color, outline="black")
+
+    def show_result(self, result, world):
+        k = self.overlay[2]
 
         def xyz(values):
             return ", ".join(f"{v:.3f}" for v in values)
@@ -89,18 +144,21 @@ class Viewer:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--structural", help="aligned axial NIfTI intensity volume")
     parser.add_argument("--head", required=True)
     parser.add_argument("--brain", required=True)
     parser.add_argument("--from", dest="source", choices=("head", "brain"), default="head")
     parser.add_argument("--point", nargs=3, type=float)
     args = parser.parse_args()
     try:
-        pair = load_pair(args.head, args.brain)
+        masks, affines, code = load_mask_grid(args.head, args.brain)
+        background = (load_background(args.structural, masks["head"].shape, affines["head"], code)
+                      if args.structural else None)
         root = tk.Tk()
     except (ValueError, KeyError, OSError, EOFError, tk.TclError, nib.filebasedimages.ImageFileError,
             nib.spatialimages.HeaderDataError, np.linalg.LinAlgError) as error:
         parser.error(str(error))
-    Viewer(root, pair, args.source, args.point)
+    Viewer(root, (masks, affines), args.source, args.point, background)
     root.mainloop()
 
 

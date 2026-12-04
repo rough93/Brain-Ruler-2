@@ -16,6 +16,12 @@ def write_boxes(directory):
         image.header.set_xyzt_units("mm")
         nib.save(image, directory / (label + ".nii.gz"))
 
+    i, j, k = np.indices(data.shape)
+    intensity = (12 * i + 7 * j + 4 * k + 50 * data).astype(np.int16)
+    image = nib.Nifti1Image(intensity, affine)
+    image.header.set_xyzt_units("mm")
+    nib.save(image, directory / "structural.nii.gz")
+
 
 if __name__ == "__main__":
     write_boxes(Path(sys.argv[1]))
