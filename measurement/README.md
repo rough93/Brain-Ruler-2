@@ -60,3 +60,30 @@ boundaries for oblique anatomy. A cropped mask can introduce artificial faces.
 Pass the selected point in source voxel coordinates within 0.001 mm of its
 boundary. The CLI measures from the supplied point and returns the closest world
 endpoint in mm. Dense mask and mesh storage limits practical input size.
+
+## Research slice viewer
+
+With Python's Tk bindings and a desktop display, run from the repository root.
+Use a fresh output directory for the first command, or reuse existing example masks.
+
+```sh
+python examples/nested_boxes.py boxes
+python measurement/viewer.py --head boxes/head.nii.gz --brain boxes/brain.nii.gz --from head --point 0.5 4 4
+```
+
+Choose head or brain, enter a source boundary point in voxel i j k and press
+Measure or Return. For the reverse example select brain and enter 2.5 4 4.
+The image displays segmented masks on the nearest source k slice. Increasing i
+runs right and increasing j runs down. The line joins the projected endpoints
+in index space. Out-of-plane segments can appear shortened or collapse to one
+pixel. The reported XYZ endpoints and distance use the full 3D affine in mm.
+This research view displays geometry only and provides no clinical navigation
+or coil prescription.
+
+### Requested UI roadmap
+
+Add a **Start from** dropdown with left preauricular landmark, right preauricular
+landmark, nasion, and inion. Draw two explicitly directed scalp-arc measurements
+in cm on the map. Switching origins must preserve target XYZ. When a required
+landmark is unavailable, show that state and leave the measurement unavailable
+without guessing its location. CPC and scalp-arc calculations are deferred.

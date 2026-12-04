@@ -81,7 +81,7 @@ def boundary(mask):
     return np.concatenate(faces)
 
 
-def measure_masks(head, brain, source, point):
+def load_pair(head, brain):
     masks = {}
     for label, path in (("head", head), ("brain", brain)):
         masks[label], affine, code = load_mask(path)
@@ -93,6 +93,10 @@ def measure_masks(head, brain, source, point):
     if np.any(masks["brain"] & ~masks["head"]):
         raise ValueError("brain mask extends beyond head mask")
     affines = {"head": head_affine, "brain": affine}
+    return masks, affines
+
+
+def measure_pair(masks, affines, source, point):
     target = {"head": "brain", "brain": "head"}[source]
     if measure(point, boundary(masks[source]), affines[source])["distance_mm"] > 0.001:
         raise ValueError("point must lie on the selected source boundary")
@@ -101,6 +105,10 @@ def measure_masks(head, brain, source, point):
     query = nib.affines.apply_affine(np.linalg.inv(affines[target]), world)
     result = measure(query, boundary(masks[target]), affines[target])
     return dict(source=source, target=target, **result)
+
+
+def measure_masks(head, brain, source, point):
+    return measure_pair(*load_pair(head, brain), source, point)
 
 
 def main():
