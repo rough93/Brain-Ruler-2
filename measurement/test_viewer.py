@@ -81,9 +81,23 @@ class OpenFiles(unittest.TestCase):
             self.assertIn("1.000 mm", view.status.get())
             self.assertIn("White ring", view.status.get())
             self.assertIsNotNone(view.clicked)
+            self.assertFalse(view.export_button.instate(["disabled"]))
+            import csv
+            output = Path(folder, "result.csv")
+            with patch("viewer.filedialog.asksaveasfilename", return_value=str(output)):
+                view.export_button.invoke()
+            with output.open(newline="") as stream:
+                row, = csv.DictReader(stream)
+            self.assertEqual(row["selection"], "slice boundary pick")
+            self.assertAlmostEqual(float(row["euclidean_distance_mm"]), 1)
+            self.assertEqual(float(row["click_canvas_x_px"]), view.clicked[0])
+            self.assertGreater(float(row["snap_offset_px"]), 0)
+            self.assertNotIn(folder, output.read_text())
             view.view.event_generate("<Button-1>", x=0, y=0)
             self.assertIsNone(view.overlay)
             self.assertIsNone(view.clicked)
+            self.assertTrue(view.export_button.instate(["disabled"]))
+            self.assertIsNone(view.export_row)
             self.assertEqual(view.point.get(), "")
             self.assertIn("inside", view.status.get())
 
@@ -113,3 +127,29 @@ class BoundaryPick(unittest.TestCase):
         head[2, 4, 4] = False
         with self.assertRaisesRegex(ValueError, "5 pixels"):
             pick_boundary(head, "head", 4, (70, 65), viewport)
+
+
+class MeasurementExport(unittest.TestCase):
+    def test_direction_frame_and_contact(self):
+        import json
+        from viewer import measurement_row
+
+        head = np.array([10., 20., 30.])
+        brain = head + [0., -4., 0.]
+        affine = np.array([[0, -3, 0, 10], [2, 0, 0, 20], [0, 0, -4, 30], [0, 0, 0, 1]])
+        affines = dict.fromkeys(("head", "brain"), affine)
+        for source, target, start, end in (("head", "brain", head, brain),
+                                            ("brain", "head", brain, head),
+                                            ("head", "brain", head, head)):
+            distance = np.linalg.norm(end - start)
+            result = dict(source=source, target=target, closest_point_mm=end, distance_mm=distance)
+            row = measurement_row(result, start, affines)
+            self.assertIn(source, row["source_role"])
+            self.assertIn(target, row["target_role"])
+            np.testing.assert_equal(json.loads(row["source_ijk_to_world_mm"]), affine)
+            self.assertEqual(row["euclidean_distance_mm"], distance)
+            self.assertEqual(row["click_canvas_x_px"], "")
+            for name, expected in (("source", start), ("target", end),
+                                   ("head_to_brain", [0, -distance, 0])):
+                np.testing.assert_allclose([row[f"{name}_{a}_mm"] for a in "xyz"], expected)
+            self.assertEqual("undefined" in row["vector_status"], distance == 0)

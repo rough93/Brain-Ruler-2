@@ -1,5 +1,8 @@
 """Research viewer for aligned NIfTI mask geometry."""
 import argparse
+import csv
+import json
+from tempfile import NamedTemporaryFile
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -97,6 +100,26 @@ def file_summary(paths):
                      for role, path in zip(roles, paths))
 
 
+def measurement_row(result, world, affines):
+    source, target = result["source"], result["target"]
+    roles = {"head": "exterior head-mask boundary", "brain": "brain-mask boundary"}
+    end = np.asarray(result["closest_point_mm"])
+    vector = end - world if source == "head" else world - end
+    row = dict(source_role=roles[source], target_role=roles[target],
+               world_frame="NIfTI world RAS+ (mm)",
+               source_ijk_to_world_mm=json.dumps(affines[source].tolist()),
+               target_ijk_to_world_mm=json.dumps(affines[target].tolist()),
+               euclidean_distance_mm=result["distance_mm"],
+               vector_status="coincident; direction undefined" if result["distance_mm"] == 0
+                             else "head-to-brain geometric displacement",
+               selection="voxel coordinates", click_canvas_x_px="", click_canvas_y_px="",
+               click_slice_k="", snap_offset_px="")
+    for label, values in (("source", world), ("target", end), ("head_to_brain", vector)):
+        for axis, value in zip("xyz", values):
+            row[f"{label}_{axis}_mm"] = float(value)
+    return row
+
+
 class Viewer:
     def __init__(self, root, pair, source, point, background=None, paths=None):
         self.root = root
@@ -132,6 +155,8 @@ class Viewer:
         self.view = tk.Canvas(frame, width=400, height=320, bg="#151b24", highlightthickness=0)
         self.view.pack(fill="x")
         self.view.bind("<Button-1>", self.pick)
+        self.export_button = ttk.Button(frame, text="Export measurement CSV…", command=self.export)
+        self.export_button.pack(anchor="w", pady=4)
         self.status = tk.StringVar()
         ttk.Label(frame, textvariable=self.status, justify="left", wraplength=430).pack(anchor="w", pady=6)
         ttk.Label(frame, text="Research geometry · i increases right, j increases down").pack(anchor="w")
@@ -200,10 +225,37 @@ class Viewer:
         self.draw()
         if self.overlay is not None:
             self.clicked = click
+            self.export_row.update(selection="slice boundary pick", click_canvas_x_px=click[0],
+                                   click_canvas_y_px=click[1], click_slice_k=self.k.get(),
+                                   snap_offset_px=offset)
             self.render()
             self.status.set(self.status.get() + f"\nWhite ring · click, {offset:.2f} px from orange source")
 
+    def export(self):
+        if self.export_row is None:
+            return
+        path = filedialog.asksaveasfilename(parent=self.root, title="Export measurement CSV",
+                                            defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        temporary = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", newline="", delete=False,
+                                    dir=Path(path).parent) as stream:
+                temporary = Path(stream.name)
+                writer = csv.DictWriter(stream, fieldnames=self.export_row.keys())
+                writer.writeheader()
+                writer.writerow(self.export_row)
+            temporary.replace(path)
+        except OSError as error:
+            messagebox.showerror("Could not export measurement", str(error), parent=self.root)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
     def clear(self, *_):
+        self.export_row = None
+        self.export_button.state(["disabled"])
         self.clicked = None
         self.overlay = None
         self.render()
@@ -222,6 +274,8 @@ class Viewer:
         self.k.set(k)
         self.render()
         self.show_result(result, world)
+        self.export_row = measurement_row(result, world, self.pair[1])
+        self.export_button.state(["!disabled"])
 
     def render(self):
         self.view.delete("all")

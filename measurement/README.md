@@ -165,3 +165,13 @@ The white ring marks the click; the readout gives their screen offset. Outside,
 distant, and tied picks clear the result. The entry shows the selected source
 voxel coordinates and remains editable. Picking uses screen distance only for
 selection; measurement between surfaces still uses full 3D world millimetres.
+
+Use **Export measurement CSV…** after a successful measurement to save one row.
+Source and target XYZ are the measured endpoints in NIfTI world RAS+ millimetres.
+The source and target voxel-to-world matrices are JSON arrays in row-major order.
+The head-to-brain vector is brain endpoint minus head endpoint in either query
+direction. Coincident endpoints have zero displacement and undefined direction.
+This axis describes mask geometry only; it provides no coil pose. The brain
+endpoint belongs to the supplied segmentation and has no pial-surface validation.
+For a slice pick, separate fields give the original canvas pixels, source slice
+index and screen-space snap distance. File paths and volume data are omitted.
