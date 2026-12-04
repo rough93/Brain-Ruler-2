@@ -81,6 +81,7 @@ jobs:
               test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.35"
               platform=linux-x64-glibc2.35
               display=(xvfb-run -a)
+              export BR2_CAPTURE_SYNTHETIC=1
               ;;
             Darwin-arm64)
               platform=macos-arm64
@@ -103,4 +104,12 @@ jobs:
           path: ${{ runner.temp }}/${{ steps.native.outputs.archive }}
           if-no-files-found: error
           compression-level: 0
+          retention-days: 3
+      - name: Save synthetic Linux window capture when available
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-linux-preview
+          path: ${{ runner.temp }}/synthetic-preview.png
+          if-no-files-found: warn
           retention-days: 3

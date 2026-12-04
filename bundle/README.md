@@ -28,3 +28,12 @@ in that order. To load an aligned intensity background too, tick **Include
 structural image** before opening. The file list identifies the active session.
 A successful load clears the previous point and measurement. Cancel any picker
 to keep the active session.
+
+This preview measures supplied aligned head and brain masks. The brain endpoint
+is a segmentation boundary; anatomical validation is pending access to a suitable
+reference dataset. The four-origin route is a synthetic geometry prototype only.
+EEG mapping is outside this preview. The original MATLAB files are retained.
+
+The bundled self-check opens generated files, picks a source point in the mapped
+Tk window and reads the exported 4 mm CSV back. It supplies the file dialog
+responses automatically. Interactive native-dialog checks remain a manual step.
