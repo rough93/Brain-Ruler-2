@@ -1,4 +1,4 @@
-# Windows x64 research proof of concept
+# Native research preview bundles
 
 Download the Brain-Ruler-windows-x64 artifact from the PR smoke run and extract
 the entire ZIP into a folder. Keep Brain-Ruler.exe beside its _internal folder.
@@ -12,5 +12,13 @@ aligned files use the same arguments as brain-ruler-viewer, starting with
 `.\Brain-Ruler.exe --head ... --brain ...`. The executable is unsigned and
 Windows may display a publisher warning.
 
-Only Windows x64 is built. Later macOS and Linux trials can reuse the launcher
-and folder build on native runners and verify the same self-check on a display.
+The two Unix artifacts contain tar.gz archives that preserve executable modes and
+symbolic links. Unzip the Actions download, unpack the inner archive with
+`tar -xzf <archive>`, and run `./Brain-Ruler/Brain-Ruler --self-check` from
+the extraction directory. Omit the flag to keep the synthetic demo open.
+
+The macOS job targets Apple Silicon (arm64) using the macos-15 runner. The
+console executable has no Developer ID signature or notarization. The Linux
+job targets x86_64 on Ubuntu 22.04 with glibc 2.35 and uses Xvfb for its Tk
+check. Other distributions, older glibc versions, Intel Macs, and interactive
+launch on unmanaged desktops require separate validation.

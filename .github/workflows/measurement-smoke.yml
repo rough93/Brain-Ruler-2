@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-22.04, macos-15, windows-latest]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,8 +48,7 @@ jobs:
         run: python -c "import tkinter; print('Tk', tkinter.TkVersion)"
       - name: Run synthetic tests including analytic CLI queries in both directions
         run: python -m unittest discover -s measurement -v
-      - name: Build unsigned Windows x64 folder
-        if: runner.os == 'Windows' && runner.arch == 'X64'
+      - name: Build native preview folder
         shell: bash
         run: |
           python -m pip install 'pyinstaller>=6,<7'
@@ -71,4 +70,37 @@ jobs:
           name: Brain-Ruler-windows-x64
           path: ${{ runner.temp }}/Brain-Ruler/
           if-no-files-found: error
+          retention-days: 3
+      - name: Archive and smoke extracted native folder
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          unset PYTHONHOME PYTHONPATH
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64)
+              test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.35"
+              platform=linux-x64-glibc2.35
+              display=(xvfb-run -a)
+              ;;
+            Darwin-arm64)
+              platform=macos-arm64
+              display=()
+              ;;
+            *) exit 1 ;;
+          esac
+          archive="Brain-Ruler-$platform.tar.gz"
+          tar -czf "$RUNNER_TEMP/$archive" -C dist Brain-Ruler
+          cd "$RUNNER_TEMP"
+          tar -xzf "$archive"
+          PATH=/usr/bin:/bin "${display[@]}" ./Brain-Ruler/Brain-Ruler --self-check
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+        id: native
+      - name: Save tested native archive for three days
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.native.outputs.archive }}
+          path: ${{ runner.temp }}/${{ steps.native.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 3
