@@ -1,0 +1,77 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import nibabel as nib
+import numpy as np
+
+
+class NiftiCLI(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.scene = Path(folder.name, "boxes")
+        here = Path(__file__).resolve().parent
+        subprocess.run([sys.executable, here.parent / "examples/nested_boxes.py", self.scene],
+                       check=True)
+        self.head = self.scene / "head.nii.gz"
+        self.brain = self.scene / "brain.nii.gz"
+        self.command = [sys.executable, here / "nifti_measure.py",
+                        "--head", self.head, "--brain", self.brain]
+
+    def query(self, source="head", point=(.5, 4, 4)):
+        return subprocess.run([*self.command, "--from", source, "--point", *map(str, point)],
+                              capture_output=True, text=True)
+
+    def rewrite(self, path, data=None, unit="mm", scale=1, shift=0, codes=(2, 0),
+                qshift=0):
+        original = nib.load(path)
+        affine = original.affine.copy()
+        affine[0, 3] += shift
+        affine[:3] *= scale
+        qform = affine.copy()
+        qform[0, 3] += qshift
+        if data is None:
+            data = np.asarray(original.dataobj).copy()
+        image = nib.Nifti1Image(data, affine)
+        image.header.set_xyzt_units(unit)
+        image.set_sform(affine, codes[0])
+        image.set_qform(qform, codes[1])
+        nib.save(image, path)
+
+    def test_units_and_directions(self):
+        self.rewrite(self.head, unit="micron", scale=1000, codes=(0, 2))
+        self.rewrite(self.brain, unit="meter", scale=.001, codes=(2, 2))
+        for source, i, expected_y in [("head", .5, 25), ("brain", 2.5, 21)]:
+            run = self.query(source, (i, 4, 4))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            result = json.loads(run.stdout)
+            self.assertAlmostEqual(result["distance_mm"], 4, places=4)
+            np.testing.assert_allclose(result["closest_point_mm"], [-2, expected_y, 14],
+                                       atol=.00001)
+
+    def test_rejections(self):
+        original = self.brain.read_bytes()
+        for changes, reason in [
+            (dict(unit="unknown"), "unknown spatial units"),
+            (dict(codes=(0, 0)), "no coded"),
+            (dict(codes=(2, 2), qshift=1), "conflicting"),
+            (dict(codes=(4, 0)), "frames differ"),
+            (dict(shift=1), "grids"),
+            (dict(data=np.zeros((9, 9, 9), np.uint8)), "foreground"),
+            (dict(data=np.full((9, 9, 9), np.nan)), "binary"),
+            (dict(data=np.ones((2, 2, 2, 2), np.uint8)), "3D"),
+            (dict(data=np.pad(np.ones((2, 2, 2), np.uint8), (0, 7))), "extends beyond"),
+            (dict(data=np.pad(np.ones((2, 2, 2), np.uint8), 1)), "grids"),
+        ]:
+            with self.subTest(reason=reason):
+                self.brain.write_bytes(original)
+                self.rewrite(self.brain, **changes)
+                run = self.query()
+                self.assertEqual(run.returncode, 2, run.stderr)
+                self.assertIn(reason, run.stderr)
+        self.brain.write_bytes(original)
+        self.assertIn("source boundary", self.query(point=(4, 4, 4)).stderr)

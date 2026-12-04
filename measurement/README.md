@@ -32,3 +32,31 @@ inverse_search(FV2,target_coords) queries scalp. Both wrap point2trimesh.
 pre_process_func.m constructs FV2 and FV3 from subsampled ind2sub coordinates
 and convexHull. The Python interface consumes explicit segmentation triangles
 so that recesses remain represented. EEG mapping uses a separate search.m path.
+
+## NIfTI mask entry point
+
+Install NiBabel and NumPy in a Python environment (tested with NiBabel 5.5.0
+and NumPy 2.3.5). From the repo root run the nested-box commands in
+[examples](../examples/README.md).
+
+Supply two aligned single-file NIfTI-1 or NIfTI-2 masks (.nii or .nii.gz).
+Each must be 3D, with both 0 and 1 present after intensity scaling. The brain
+foreground must be contained by the head foreground. A supplied brain mask
+measures its own segmentation boundary. Interpreting this boundary as cortical
+surface requires independent justification.
+
+The importer accepts metre, millimetre and micron headers and converts the
+entire affine to mm. At least one valid coded sform or qform is required.
+If both are coded, they must agree on frame code and map every field-of-view
+corner within 0.001 mm. The sform is then used. Both files must have matching
+dimensions and satisfy the same frame and coordinate checks. Resolve conflicting
+metadata or register/resample upstream using known provenance.
+
+Each foreground voxel occupies a closed cell extending half a voxel on each
+side of its centre. Exposed faces become two triangles each, including cavity
+walls and exposed faces at the field-of-view boundary (outside is background).
+This choice makes the definition exact for voxel cells and gives stair-stepped
+boundaries for oblique anatomy. A cropped mask can introduce artificial faces.
+Pass the selected point in source voxel coordinates within 0.001 mm of its
+boundary. The CLI measures from the supplied point and returns the closest world
+endpoint in mm. Dense mask and mesh storage limits practical input size.
