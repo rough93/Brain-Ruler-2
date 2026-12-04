@@ -12,7 +12,7 @@ jobs:
   smoke:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 2
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +25,7 @@ jobs:
             /pyproject.toml
             measurement
             examples
+            bundle
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
@@ -47,3 +48,27 @@ jobs:
         run: python -c "import tkinter; print('Tk', tkinter.TkVersion)"
       - name: Run synthetic tests including analytic CLI queries in both directions
         run: python -m unittest discover -s measurement -v
+      - name: Build unsigned Windows x64 folder
+        if: runner.os == 'Windows' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          python -m pip install 'pyinstaller>=6,<7'
+          python -m PyInstaller --onedir --console --noupx --name Brain-Ruler --paths examples --copy-metadata nibabel bundle/launcher.py
+      - name: Run relocated executable with system-only PATH
+        if: runner.os == 'Windows' && runner.arch == 'X64'
+        shell: pwsh
+        run: |
+          Move-Item dist/Brain-Ruler "$env:RUNNER_TEMP/Brain-Ruler"
+          Set-Location $env:RUNNER_TEMP
+          Remove-Item Env:PYTHONPATH, Env:PYTHONHOME -ErrorAction SilentlyContinue
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & ./Brain-Ruler/Brain-Ruler.exe --self-check
+          exit $LASTEXITCODE
+      - name: Save tested folder for three days
+        if: runner.os == 'Windows' && runner.arch == 'X64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Brain-Ruler-windows-x64
+          path: ${{ runner.temp }}/Brain-Ruler/
+          if-no-files-found: error
+          retention-days: 3
