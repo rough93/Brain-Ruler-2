@@ -75,3 +75,28 @@ class NiftiCLI(unittest.TestCase):
                 self.assertIn(reason, run.stderr)
         self.brain.write_bytes(original)
         self.assertIn("source boundary", self.query(point=(4, 4, 4)).stderr)
+
+    def test_head_void_and_open_channel(self):
+        head = np.asarray(nib.load(self.head).dataobj).copy()
+        head[2, 4, 4] = 0
+        self.rewrite(self.head, data=head)
+        run = self.query("brain", (2.5, 4, 4))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        result = json.loads(run.stdout)
+        self.assertAlmostEqual(result["distance_mm"], 4)
+        np.testing.assert_allclose(result["closest_point_mm"], [-2, 21, 14])
+        self.assertIn("source boundary", self.query("head", (2.5, 4, 4)).stderr)
+        head[1, 4, 4] = 0
+        self.rewrite(self.head, data=head)
+        run = self.query("brain", (2.5, 4, 4))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertAlmostEqual(json.loads(run.stdout)["distance_mm"], 0)
+
+    def test_cropped_head(self):
+        head = np.asarray(nib.load(self.head).dataobj).copy()
+        head[8, 4, 4] = 1
+        self.rewrite(self.head, data=head)
+        for source, i in [("head", .5), ("brain", 2.5)]:
+            run = self.query(source, (i, 4, 4))
+            self.assertEqual(run.returncode, 2, run.stdout)
+            self.assertIn("image edge", run.stderr)

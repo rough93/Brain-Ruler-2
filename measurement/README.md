@@ -35,7 +35,7 @@ so that recesses remain represented. EEG mapping uses a separate search.m path.
 
 ## NIfTI mask entry point
 
-Install NiBabel and NumPy in a Python environment (tested with NiBabel 5.5.0
+Install SciPy, NiBabel and NumPy in a Python environment (tested with NiBabel 5.5.0
 and NumPy 2.3.5). From the repo root run the nested-box commands in
 [examples](../examples/README.md).
 
@@ -53,10 +53,16 @@ dimensions and satisfy the same frame and coordinate checks. Resolve conflicting
 metadata or register/resample upstream using known provenance.
 
 Each foreground voxel occupies a closed cell extending half a voxel on each
-side of its centre. Exposed faces become two triangles each, including cavity
-walls and exposed faces at the field-of-view boundary (outside is background).
-This choice makes the definition exact for voxel cells and gives stair-stepped
-boundaries for oblique anatomy. A cropped mask can introduce artificial faces.
+side of its centre. Head faces contribute only where they meet exterior air connected to the
+image edge through voxel faces (6-connectivity). This excludes enclosed void
+walls for both source selection and target queries. Head foreground touching
+any volume edge blocks measurement in either direction. Boundary-open cavities
+remain part of this geometric exterior; mask review is needed to determine
+whether a returned endpoint represents scalp. Padding cropped data cannot
+recover missing anatomy.
+
+For the brain mask all exposed faces contribute, including cavity walls. The
+voxel-cell boundary is stair-stepped and has not been validated as a pial surface.
 Pass the selected point in source voxel coordinates within 0.001 mm of its
 boundary. The CLI measures from the supplied point and returns the closest world
 endpoint in mm. Dense mask and mesh storage limits practical input size.

@@ -6,6 +6,7 @@ import json
 
 import nibabel as nib
 import numpy as np
+from scipy.ndimage import binary_fill_holes, generate_binary_structure
 
 from measure import measure
 
@@ -64,8 +65,15 @@ def load_mask(path):
     return mask, affine, code
 
 
-def boundary(mask):
+def boundary(mask, role):
     """Triangulate exposed faces of occupied voxel cells in index space."""
+    if role == "head":
+        for axis in range(3):
+            planes = np.moveaxis(mask, axis, 0)
+            if planes[0].any() or planes[-1].any():
+                raise ValueError("head foreground touches an image edge; exterior is uncertain")
+        # Face-connected exterior air reaches open channels but excludes sealed voids.
+        mask = binary_fill_holes(mask, structure=generate_binary_structure(3, 1))
     padded = np.pad(mask, 1)
     faces = []
     for axis in range(3):
@@ -98,12 +106,12 @@ def load_pair(head, brain):
 
 def measure_pair(masks, affines, source, point):
     target = {"head": "brain", "brain": "head"}[source]
-    if measure(point, boundary(masks[source]), affines[source])["distance_mm"] > 0.001:
+    if measure(point, boundary(masks[source], source), affines[source])["distance_mm"] > 0.001:
         raise ValueError("point must lie on the selected source boundary")
     # Convert the source voxel point to the target frame even for sub-tolerance offsets.
     world = nib.affines.apply_affine(affines[source], point)
     query = nib.affines.apply_affine(np.linalg.inv(affines[target]), world)
-    result = measure(query, boundary(masks[target]), affines[target])
+    result = measure(query, boundary(masks[target], target), affines[target])
     return dict(source=source, target=target, **result)
 
 

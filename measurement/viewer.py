@@ -82,9 +82,9 @@ class Viewer:
         def xyz(values):
             return ", ".join(f"{v:.3f}" for v in values)
 
-        self.status.set(f"{result['distance_mm']:.3f} mm   ·   i–j projection on slice k = {k}\n"
-                        f"Orange · {result['source']} XYZ (mm)   {xyz(world)}\n"
-                        f"Teal · {result['target']} XYZ (mm)   {xyz(result['closest_point_mm'])}")
+        self.status.set(f"3D distance {result['distance_mm']:.3f} mm   ·   i–j projection on slice k = {k}\n"
+                        f"Orange · {result['source']} NIfTI world XYZ (mm)   {xyz(world)}\n"
+                        f"Teal · {result['target']} NIfTI world XYZ (mm)   {xyz(result['closest_point_mm'])}")
 
 
 def main():
