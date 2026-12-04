@@ -53,3 +53,36 @@ It credits Copyright (C) 1993-2004 Louis Collins, McConnell Brain Imaging
 Centre, Montreal Neurological Institute, McGill University. Its permission to
 use, copy, modify and distribute requires retaining the copyright notice.
 McGill's NIfTI distribution page separately gives the 1993–2009 notice above.
+
+### TemplateFlow distribution of the same averaged atlas
+
+The [pinned TemplateFlow record](https://github.com/templateflow/tpl-MNI152NLin6Sym/tree/e72a967d3a52bf5c619ce829a0b3ba65f64566f0)
+identifies MNI152NLin6Sym, RRID SCR_008364. For res-01 the metadata lists
+193 × 229 × 193 voxels, 1 mm spacing and origin (−96, −132, −74) mm.
+Retain its LICENSE with copies: Copyright (C) 1993–2009 Louis Collins,
+McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill
+University. It permits use, copying, modification and distribution without fee
+provided the copyright notice appears in all copies.
+
+Retrieve in an empty directory using the public object root used by the
+[TemplateFlow client](https://www.templateflow.org/usage/client/):
+
+```sh
+base=https://templateflow.s3.amazonaws.com/tpl-MNI152NLin6Sym
+for suffix in T1w desc-head_mask desc-brain_mask; do
+  file="tpl-MNI152NLin6Sym_res-01_${suffix}.nii.gz"
+  curl --fail --location "$base/$file" --output "$file" || exit 1
+done
+```
+
+| File suffix | Expected compressed bytes | Expected MD5 from pinned git-annex key |
+| --- | ---: | --- |
+| T1w | 10071845 | aae222cdd9d7e7a098f0463266ad3a19 |
+| desc-head_mask | 189609 | dd7296ba6fe7727b2e9c1d10c50bde1a |
+| desc-brain_mask | 159679 | b9e5213aeafed7e4943f3bbed22d1e3f |
+
+On 2026-12-04 the workspace proxy rejected the HTTPS CONNECT tunnel to the
+public S3 host (403). All three requests transferred zero bytes. The grid above
+comes from template metadata; the NIfTI headers, actual checksums, mask
+containment and crop status remain unchecked. No CLI or viewer measurement
+is reported for this distribution.
