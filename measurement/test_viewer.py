@@ -75,3 +75,41 @@ class OpenFiles(unittest.TestCase):
                 self.assertNotIn("distance", view.status.get())
                 self.assertEqual(view.background is not None, structural)
                 self.assertIn("structural.nii" if structural else "Structural: None", view.files.get())
+            view.picking.set(True)
+            left, top, w, h = view.viewport
+            view.view.event_generate("<Button-1>", x=round(left+w/9)+2, y=round(top+h/2))
+            self.assertIn("1.000 mm", view.status.get())
+            self.assertIn("White ring", view.status.get())
+            self.assertIsNotNone(view.clicked)
+            view.view.event_generate("<Button-1>", x=0, y=0)
+            self.assertIsNone(view.overlay)
+            self.assertIsNone(view.clicked)
+            self.assertEqual(view.point.get(), "")
+            self.assertIn("inside", view.status.get())
+
+
+
+class BoundaryPick(unittest.TestCase):
+    def test_mapping_distance_and_rejections(self):
+        from viewer import pick_boundary
+
+        head = np.zeros((9, 9, 9), bool)
+        brain = head.copy()
+        head[1:8, 1:8, 1:8] = True
+        brain[3:6, 3:6, 3:6] = True
+        masks = dict(head=head, brain=brain)
+        affines = dict.fromkeys(masks, np.diag([2, 3, 4, 1]))
+        viewport = (10, 20, 180, 90)
+        for role, x, expected_i in [("head", 32, .5), ("brain", 72, 2.5)]:
+            point, offset = pick_boundary(masks[role], role, 4, (x, 67), viewport)
+            np.testing.assert_allclose(point, [expected_i, 4.2, 4])
+            self.assertAlmostEqual(offset, 2)
+            result, *_ = slice_projection(masks, affines, role, point)
+            self.assertAlmostEqual(result["distance_mm"], 4)
+        for click, msg in [((9, 50), "inside"), ((100, 65), "5 pixels"),
+                           ((32, 32), "Ambiguous")]:
+            with self.assertRaisesRegex(ValueError, msg):
+                pick_boundary(head, "head", 4, click, viewport)
+        head[2, 4, 4] = False
+        with self.assertRaisesRegex(ValueError, "5 pixels"):
+            pick_boundary(head, "head", 4, (70, 65), viewport)

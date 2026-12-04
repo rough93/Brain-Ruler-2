@@ -79,12 +79,17 @@ def validate_head_extent(mask):
             raise ValueError("head foreground touches an image edge; exterior is uncertain")
 
 
-def boundary(mask, role):
-    """Triangulate exposed faces of occupied voxel cells in index space."""
+def surface_mask(mask, role):
     if role == "head":
         validate_head_extent(mask)
         # Face-connected exterior air reaches open channels but excludes sealed voids.
         mask = binary_fill_holes(mask, structure=generate_binary_structure(3, 1))
+    return mask
+
+
+def boundary(mask, role):
+    """Triangulate exposed faces of occupied voxel cells in index space."""
+    mask = surface_mask(mask, role)
     padded = np.pad(mask, 1)
     faces = []
     for axis in range(3):

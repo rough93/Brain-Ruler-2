@@ -156,3 +156,12 @@ point for every origin. The ear-origin exchange is an experimental convention;
 these lengths are not CPC coordinates. No anatomical mesh, landmark detection
 or placement use is supported. Before GUI integration, review the route
 convention and define how to select or reject ambiguous plane/mesh intersections.
+
+To pick a point, choose the source mask and slice, enable **Pick source boundary
+on slice**, and click near its outline. The picker uses the exposed voxel-cell
+edges in that slice and the same exterior-air rule as the head measurement.
+Within 5 screen pixels, a unique nearest edge point becomes the orange source.
+The white ring marks the click; the readout gives their screen offset. Outside,
+distant, and tied picks clear the result. The entry shows the selected source
+voxel coordinates and remains editable. Picking uses screen distance only for
+selection; measurement between surfaces still uses full 3D world millimetres.

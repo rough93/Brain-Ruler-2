@@ -9,9 +9,9 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
-    from .nifti_measure import aligned, load_mask_grid, load_volume, measure_pair, validate_head_extent
+    from .nifti_measure import aligned, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
-    from nifti_measure import aligned, load_mask_grid, load_volume, measure_pair, validate_head_extent
+    from nifti_measure import aligned, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 
 
 def slice_projection(masks, affines, source, point):
@@ -22,6 +22,35 @@ def slice_projection(masks, affines, source, point):
     k = int(np.clip(np.floor(point[2] + 0.5), 0, masks[source].shape[2] - 1))
     labels = masks["head"][:, :, k].astype(np.uint8) + masks["brain"][:, :, k]
     return result, world, end, k, labels
+
+
+def pick_boundary(mask, role, k, click, viewport):
+    """Find the closest in-slice exposed cell edge in display pixels."""
+    left, top, w, h = viewport
+    xy = np.asarray(click) - (left, top)
+    if np.any(xy < 0) or np.any(xy >= (w, h)):
+        raise ValueError("Click inside the displayed image.")
+    scale = np.array([w, h]) / mask.shape[:2]
+    ij = xy / scale - 0.5
+    section = surface_mask(mask, role)[:, :, k]
+    candidates = []
+    for axis in (0, 1):
+        # Each transition marks an edge between an occupied and an empty cell.
+        padding = [(0, 0), (0, 0)]
+        padding[axis] = (1, 1)
+        centers = np.argwhere(np.diff(np.pad(section, padding), axis=axis)).astype(float)
+        centers[:, axis] -= 0.5
+        along = 1 - axis
+        centers[:, along] += np.clip(ij[along] - centers[:, along], -0.5, 0.5)
+        candidates.append(centers)
+    points = np.concatenate(candidates)
+    distances = np.linalg.norm((points - ij) * scale, axis=1)
+    if not len(points) or distances.min() > 5:
+        raise ValueError("Click within 5 pixels of the selected source boundary.")
+    closest = points[distances <= distances.min() + 1e-8]
+    if np.any(np.linalg.norm((closest - closest[0]) * scale, axis=1) > 1e-7):
+        raise ValueError("Ambiguous boundary pick. Click closer to one edge.")
+    return np.append(closest[0], k), float(distances.min())
 
 
 def load_background(path, shape, reference, frame_code):
@@ -97,8 +126,12 @@ class Viewer:
         entry = ttk.Entry(controls, textvariable=self.point, width=20)
         entry.pack(side="left", padx=5)
         ttk.Button(controls, text="Measure", command=self.draw).pack(side="left")
+        self.picking = tk.BooleanVar(value=False)
+        ttk.Checkbutton(frame, text="Pick source boundary on slice (within 5 pixels)",
+                        variable=self.picking).pack(anchor="w")
         self.view = tk.Canvas(frame, width=400, height=320, bg="#151b24", highlightthickness=0)
         self.view.pack(fill="x")
+        self.view.bind("<Button-1>", self.pick)
         self.status = tk.StringVar()
         ttk.Label(frame, textvariable=self.status, justify="left", wraplength=430).pack(anchor="w", pady=6)
         ttk.Label(frame, text="Research geometry · i increases right, j increases down").pack(anchor="w")
@@ -152,7 +185,26 @@ class Viewer:
             self.legend.pack(anchor="w")
         self.point.set("")  # Also clears the measurement and redraws the new slice.
 
+    def pick(self, event):
+        if not self.picking.get():
+            return
+        role = self.source.get()
+        click = (event.x, event.y)
+        try:
+            point, offset = pick_boundary(self.pair[0][role], role, self.k.get(), click, self.viewport)
+        except ValueError as error:
+            self.point.set("")
+            self.status.set(str(error))
+            return
+        self.point.set(" ".join(str(v) for v in point))
+        self.draw()
+        if self.overlay is not None:
+            self.clicked = click
+            self.render()
+            self.status.set(self.status.get() + f"\nWhite ring · click, {offset:.2f} px from orange source")
+
     def clear(self, *_):
+        self.clicked = None
         self.overlay = None
         self.render()
         self.status.set("Enter three coordinates on the selected source boundary.")
@@ -180,6 +232,7 @@ class Viewer:
         scale = min(380 / (ni * di), 300 / (nj * dj))
         w, h = max(1, round(ni * di * scale)), max(1, round(nj * dj * scale))
         left, top = (400 - w) / 2, (320 - h) / 2
+        self.viewport = (left, top, w, h)
         xs = np.minimum(((np.arange(w) + .5) * ni / w).astype(int), ni - 1)
         ys = np.minimum(((np.arange(h) + .5) * nj / h).astype(int), nj - 1)
         pixels = rgb[xs[None, :], ys[:, None]]
@@ -192,6 +245,10 @@ class Viewer:
         self.view.create_line(*endpoints, fill="#fff3ab", width=3)
         for (x, y), color in zip(endpoints, ("#ffae58", "#69e2d0")):
             self.view.create_oval(x-4, y-4, x+4, y+4, fill=color, outline="black")
+
+        if self.clicked is not None:
+            x, y = self.clicked
+            self.view.create_oval(x-7, y-7, x+7, y+7, outline="white", width=2)
 
     def show_result(self, result, world):
         k = self.overlay[2]
