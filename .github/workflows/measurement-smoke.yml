@@ -22,14 +22,27 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            /pyproject.toml
             measurement
             examples
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install measurement dependencies
-        run: 'python -m pip install --only-binary=:all: numpy scipy nibabel'
+      - name: Build and install wheel
+        shell: bash
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m pip install --only-binary=:all: dist/*.whl
+      - name: Smoke installed commands outside checkout
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          brain-ruler-measure --help
+          brain-ruler-viewer --help
+          python "$GITHUB_WORKSPACE/examples/nested_boxes.py" smoke-boxes
+          brain-ruler-nifti --head smoke-boxes/head.nii.gz --brain smoke-boxes/brain.nii.gz --from head --point .5 4 4 > measurement.json
+          python -c "import json; assert json.load(open('measurement.json'))['distance_mm'] == 4"
       - name: Check Tk binding
         run: python -c "import tkinter; print('Tk', tkinter.TkVersion)"
       - name: Run synthetic tests including analytic CLI queries in both directions

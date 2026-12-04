@@ -8,7 +8,10 @@ import nibabel as nib
 import numpy as np
 from scipy.ndimage import binary_fill_holes, generate_binary_structure
 
-from measure import measure
+if __package__:
+    from .measure import measure
+else:  # Direct source-script entry point
+    from measure import measure
 
 
 def aligned(left, right, shape):

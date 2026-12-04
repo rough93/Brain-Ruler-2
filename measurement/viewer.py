@@ -7,7 +7,10 @@ import nibabel as nib
 import numpy as np
 from scipy.ndimage import binary_erosion
 
-from nifti_measure import aligned, load_mask_grid, load_volume, measure_pair
+if __package__:
+    from .nifti_measure import aligned, load_mask_grid, load_volume, measure_pair
+else:  # Direct source-script entry point
+    from nifti_measure import aligned, load_mask_grid, load_volume, measure_pair
 
 
 def slice_projection(masks, affines, source, point):

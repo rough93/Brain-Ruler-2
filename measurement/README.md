@@ -114,3 +114,19 @@ Grayscale uses the volume-wide 1st and 99th percentiles. Blue and mauve outline 
 head and brain masks on the displayed slice. Browsing keeps the 3D result and
 shows the projected segment only on the source slice. Omit the structural argument
 for the index-space mask view.
+
+### Install the research wheel
+
+In an activated Python 3.10+ virtual environment, run these commands from
+the repository root. The viewer also requires a Python installation with Tk
+and a graphical display.
+
+```sh
+python -m pip wheel --no-deps --wheel-dir dist .
+python -m pip install dist/brain_ruler-0.1.0.dev0-py3-none-any.whl
+```
+
+From any directory, use `brain-ruler-measure` for triangle JSON,
+`brain-ruler-nifti` for binary masks, and `brain-ruler-viewer` for the
+slice viewer. Each accepts the same arguments as its source script.
+The wheel contains Python code. Pip installs its scientific dependencies.
