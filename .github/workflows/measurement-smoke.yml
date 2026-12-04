@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install measurement dependencies
-        run: python -m pip install --only-binary=:all: numpy scipy nibabel
+        run: 'python -m pip install --only-binary=:all: numpy scipy nibabel'
       - name: Check Tk binding
         run: python -c "import tkinter; print('Tk', tkinter.TkVersion)"
       - name: Run synthetic tests including analytic CLI queries in both directions
