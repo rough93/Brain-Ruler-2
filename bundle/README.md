@@ -22,3 +22,9 @@ console executable has no Developer ID signature or notarization. The Linux
 job targets x86_64 on Ubuntu 22.04 with glibc 2.35 and uses Xvfb for its Tk
 check. Other distributions, older glibc versions, Intel Macs, and interactive
 launch on unmanaged desktops require separate validation.
+
+In the viewer, choose **Open masks…**, then select the head and brain NIfTI files
+in that order. To load an aligned intensity background too, tick **Include
+structural image** before opening. The file list identifies the active session.
+A successful load clears the previous point and measurement. Cancel any picker
+to keep the active session.

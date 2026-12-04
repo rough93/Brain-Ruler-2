@@ -4,8 +4,7 @@ import tempfile
 from pathlib import Path
 import tkinter as tk
 
-from brain_ruler.nifti_measure import load_mask_grid
-from brain_ruler.viewer import Viewer, load_background, main
+from brain_ruler.viewer import Viewer, load_files, main
 from nested_boxes import write_boxes
 
 
@@ -13,12 +12,11 @@ def demo(check):
     with tempfile.TemporaryDirectory() as folder:
         boxes = Path(folder, "boxes")
         write_boxes(boxes)
-        masks, affines, code = load_mask_grid(boxes / "head.nii.gz", boxes / "brain.nii.gz")
-        background = load_background(boxes / "structural.nii.gz", masks["head"].shape,
-                                     affines["head"], code)
+        paths = tuple(boxes / name for name in ("head.nii.gz", "brain.nii.gz", "structural.nii.gz"))
+        pair, background = load_files(*paths)
         root = tk.Tk()
         try:
-            viewer = Viewer(root, (masks, affines), "head", [.5, 4, 4], background)
+            viewer = Viewer(root, pair, "head", [.5, 4, 4], background, paths)
             root.title("Brain-Ruler · Synthetic research example")
             if check:
                 root.update()

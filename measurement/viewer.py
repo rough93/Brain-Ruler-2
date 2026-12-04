@@ -1,16 +1,17 @@
 """Research viewer for aligned NIfTI mask geometry."""
 import argparse
 import tkinter as tk
-from tkinter import ttk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
 
 import nibabel as nib
 import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
-    from .nifti_measure import aligned, load_mask_grid, load_volume, measure_pair
+    from .nifti_measure import aligned, load_mask_grid, load_volume, measure_pair, validate_head_extent
 else:  # Direct source-script entry point
-    from nifti_measure import aligned, load_mask_grid, load_volume, measure_pair
+    from nifti_measure import aligned, load_mask_grid, load_volume, measure_pair, validate_head_extent
 
 
 def slice_projection(masks, affines, source, point):
@@ -53,8 +54,23 @@ def slice_rgb(masks, k, background):
     return pixels
 
 
+def load_files(head, brain, structural):
+    masks, affines, code = load_mask_grid(head, brain)
+    validate_head_extent(masks["head"])
+    background = (load_background(structural, masks["head"].shape, affines["head"], code)
+                  if structural else None)
+    return (masks, affines), background
+
+
+def file_summary(paths):
+    roles = ("Head", "Brain", "Structural")
+    return "\n".join(f"{role}: {Path(path).name if path else 'None'}"
+                     for role, path in zip(roles, paths))
+
+
 class Viewer:
-    def __init__(self, root, pair, source, point, background=None):
+    def __init__(self, root, pair, source, point, background=None, paths=None):
+        self.root = root
         self.pair = pair
         self.background = background
         self.overlay = None
@@ -62,6 +78,13 @@ class Viewer:
         frame = ttk.Frame(root, padding=12)
         frame.pack()
         ttk.Label(frame, text="Segmented surface distance", font=("TkDefaultFont", 16)).pack(anchor="w")
+        files = ttk.Frame(frame)
+        files.pack(anchor="w", pady=4)
+        ttk.Button(files, text="Open masks…", command=self.open_files).pack(side="left")
+        self.include_structural = tk.BooleanVar(value=False)
+        ttk.Checkbutton(files, text="Include structural image", variable=self.include_structural).pack(side="left")
+        self.files = tk.StringVar(value=file_summary(paths) if paths else "")
+        ttk.Label(frame, textvariable=self.files, wraplength=430, justify="left").pack(anchor="w")
         controls = ttk.Frame(frame)
         controls.pack(anchor="w", pady=8)
         ttk.Label(controls, text="From").pack(side="left")
@@ -84,14 +107,50 @@ class Viewer:
                                from_=0, to=pair[0]["head"].shape[2]-1, orient="horizontal",
                                variable=self.k, command=lambda _: self.render())
         self.slider.pack(fill="x")
+        self.legend = ttk.Label(frame, text="Blue · head outline     Mauve · brain outline")
         if background is not None:
-            ttk.Label(frame, text="Blue · head outline     Mauve · brain outline").pack(anchor="w")
+            self.legend.pack(anchor="w")
         self.point.trace_add("write", self.clear)
         direction.bind("<<ComboboxSelected>>", lambda _: self.draw())
         entry.bind("<Return>", lambda _: self.draw())
         self.clear()
         if point:
             self.draw()
+
+    def open_files(self):
+        paths = []
+        roles = ["head mask", "brain mask"]
+        if self.include_structural.get():
+            roles.append("structural image")
+        for role in roles:
+            path = filedialog.askopenfilename(parent=self.root, title=f"Select {role}",
+                                              filetypes=[("NIfTI", ("*.nii", "*.nii.gz"))])
+            if not path:
+                return
+            paths.append(path)
+        if len(paths) == 2:
+            paths.append(None)
+        try:
+            pair, background = load_files(*paths)
+        except (ValueError, KeyError, OSError, EOFError, nib.filebasedimages.ImageFileError,
+                nib.spatialimages.HeaderDataError, np.linalg.LinAlgError) as error:
+            messagebox.showerror("Could not open selection",
+                                 f"{file_summary(paths)}\n\n{error}\n\nPrevious session retained.",
+                                 parent=self.root)
+            return
+
+        self.pair, self.background = pair, background
+        self.overlay = None
+        depth = pair[0]["head"].shape[2]
+        self.k.set(depth // 2)
+        self.slider.configure(to=depth - 1, label="Axial slice k" if background is not None else "Voxel slice k")
+        self.files.set(file_summary(paths))
+        self.root.title("Brain-Ruler · Research geometry")
+        if background is None:
+            self.legend.pack_forget()
+        else:
+            self.legend.pack(anchor="w")
+        self.point.set("")  # Also clears the measurement and redraws the new slice.
 
     def clear(self, *_):
         self.overlay = None
@@ -154,14 +213,13 @@ def main():
     parser.add_argument("--point", nargs=3, type=float)
     args = parser.parse_args()
     try:
-        masks, affines, code = load_mask_grid(args.head, args.brain)
-        background = (load_background(args.structural, masks["head"].shape, affines["head"], code)
-                      if args.structural else None)
+        paths = (args.head, args.brain, args.structural)
+        pair, background = load_files(*paths)
         root = tk.Tk()
     except (ValueError, KeyError, OSError, EOFError, tk.TclError, nib.filebasedimages.ImageFileError,
             nib.spatialimages.HeaderDataError, np.linalg.LinAlgError) as error:
         parser.error(str(error))
-    Viewer(root, (masks, affines), args.source, args.point, background)
+    Viewer(root, pair, args.source, args.point, background, paths)
     root.mainloop()
 
 
