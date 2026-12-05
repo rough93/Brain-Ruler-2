@@ -251,6 +251,32 @@ def demo(check):
                     root.update()
                     subprocess.run(["import", "-window", str(native.root.winfo_id()), "off-slice-example.png"],
                                    env=env, check=True, timeout=15)
+                native.scene_button.invoke()
+                root.update()
+                scene = native.scene
+                before = scene.canvas.coords("segment")
+                scene.canvas.event_generate("<ButtonPress-1>", x=100, y=100)
+                scene.canvas.event_generate("<B1-Motion>", x=155, y=120)
+                if np.allclose(scene.canvas.coords("segment"), before):
+                    raise RuntimeError("3D drag did not rotate segment")
+                scene.zoom(1.25)
+                np.testing.assert_allclose(scene.canvas.coords("segment"), scene.project(native.endpoints).ravel())
+                np.testing.assert_allclose(scene.points, [[0,0,0],[6,0,8]], atol=1e-8)
+                scene.visible["scalp"].set(False)
+                scene.draw()
+                if scene.canvas.find_withtag("scalp") or not scene.canvas.find_withtag("pial"):
+                    raise RuntimeError("3D visibility control failed")
+                scene.visible["scalp"].set(True)
+                scene.reset()
+                np.testing.assert_allclose(scene.canvas.coords("segment"), before)
+                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
+                    scene.root.lift()
+                    root.update()
+                    subprocess.run(["import", "-window", str(scene.root.winfo_id()), "native-3d.png"],
+                                   env=env, check=True, timeout=15)
+                native.point.set("")
+                if scene.canvas.find_withtag("segment"):
+                    raise RuntimeError("Stale 3D segment after source edit")
             else:
                 root.mainloop()
         finally:
