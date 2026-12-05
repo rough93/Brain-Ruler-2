@@ -4,7 +4,7 @@ import hashlib
 import io
 import csv
 import json
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory, mkdtemp
 import tkinter as tk
 from functools import lru_cache
 from types import MappingProxyType
@@ -16,12 +16,14 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
+    from .convert_freesurfer import convert
     from .registered_montage import read_montage, write_records
     from .volume_examples import NAMES, HEAD_POINTS, write_example
     from .native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
+    from convert_freesurfer import convert
     from registered_montage import read_montage, write_records
     from volume_examples import NAMES, HEAD_POINTS, write_example
     from native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
@@ -309,6 +311,9 @@ class SurfaceWindow:
         self.point = tk.StringVar(root)
         self.result = tk.StringVar(root)
         ttk.Button(panel, text="Open reference and meshes…", command=self.open).pack(anchor="w")
+        self.convert_button = ttk.Button(panel, text="Convert and open FreeSurfer surfaces…",
+                                         command=self.convert_surfaces)
+        self.convert_button.pack(anchor="w")
         self.montage_window = None
         self.montage_button = ttk.Button(panel, text="Registered EEG montage…", command=self.open_montage)
         self.montage_button.pack(anchor="w")
@@ -373,6 +378,47 @@ class SurfaceWindow:
             paths.append(path)
         labels = ("Reference", "Scalp", "Pial")
         self.load(paths, "\n".join(f"{role}: {Path(path).name}" for role, path in zip(labels, paths)))
+
+    def convert_surfaces(self):
+        paths = []
+        for title, pattern in (("Structural NIfTI (scanner coordinates)", ("*.nii", "*.nii.gz")),
+                               ("Matching FreeSurfer reference", ("*.mgh", "*.mgz")),
+                               ("Outer scalp triangle surface (tkregister RAS mm)", "*"),
+                               ("Pial triangle surface (tkregister RAS mm)", "*")):
+            path = filedialog.askopenfilename(parent=self.root, title=title, filetypes=[(title, pattern)])
+            if not path:
+                return
+            paths.append(Path(path))
+        structural, orig, scalp, pial = paths
+        parent = filedialog.askdirectory(parent=self.root, mustexist=True,
+                                         title="Choose parent folder for a new converted surface pair")
+        if not parent:
+            return
+        folder = None
+        created = []
+        try:
+            if scalp.samefile(pial):
+                raise ValueError("Select distinct scalp and pial surfaces.")
+            folder = Path(mkdtemp(prefix="brain-ruler-surfaces-", dir=parent))
+            for role, path in (("scalp", scalp), ("pial", pial)):
+                output = folder / (role + ".npz")
+                receipt = convert(path, orig, structural, role, output)
+                created.append(output)
+                record = folder / (role + "-receipt.json")
+                with record.open("x", encoding="utf-8") as stream:
+                    created.append(record)
+                    json.dump(receipt, stream, indent=2, allow_nan=False)
+            label = (f"Reference: {structural.name}\nConverted scalp: {scalp.name} · Pial: {pial.name}"
+                     f"\nSurface RAS → scanner RAS (mm) · NPZ and transform receipts in {folder}")
+            if self.load([structural, folder / "scalp.npz", folder / "pial.npz"], label):
+                return
+        except INPUT_ERRORS + (RuntimeError, np.linalg.LinAlgError) as error:
+            self.clear_result()
+            messagebox.showerror("FreeSurfer conversion rejected", str(error), parent=self.root)
+        for item in created:
+            item.unlink(missing_ok=True)
+        if folder is not None:
+            folder.rmdir()
 
     def open_montage(self):
         if self.montage_window is None or not self.montage_window.winfo_exists():

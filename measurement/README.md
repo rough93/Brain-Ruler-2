@@ -261,7 +261,9 @@ a 1e-6 mm display tolerance.
 
 ### Convert a FreeSurfer surface offline
 
-From the source checkout, convert each surface separately. Supply the original MGH/MGZ reference from the reconstruction and a structural NIfTI from the same acquisition on the identical scanner grid. Confirm from the generating pipeline that the supplied vertices are in FreeSurfer surface (tkregister) RAS millimeters. This command accepts binary triangle files with a valid embedded volume-geometry footer. Other exports, including vertices already in scanner coordinates, need a separately verified conversion.
+In **Experimental native surfaces…**, choose **Convert and open FreeSurfer surfaces…**. Select the scanner-coordinate structural NIfTI, its matching original MGH/MGZ reference, then the outer scalp and pial triangle files in their labeled dialogs. Choose a parent folder. Each run creates a new subfolder for the two NPZ files and their JSON receipts and opens the pair after both validate. Each receipt gives the applied surface-to-scanner matrix and input/output hashes. This workflow requires already reconstructed, registered inputs.
+
+From the source checkout, you can also convert each surface separately. Supply the original MGH/MGZ reference from the reconstruction and a structural NIfTI from the same acquisition on the identical scanner grid. Confirm from the generating pipeline that the supplied vertices are in FreeSurfer surface (tkregister) RAS millimeters. This command accepts binary triangle files with a valid embedded volume-geometry footer. Other exports, including vertices already in scanner coordinates, need a separately verified conversion.
 
 ```sh
 python -m measurement.convert_freesurfer --surface path/to/surface \

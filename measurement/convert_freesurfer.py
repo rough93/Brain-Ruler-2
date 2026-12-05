@@ -9,8 +9,12 @@ import tempfile
 import nibabel as nib
 import numpy as np
 
-from .native_surface import INPUT_ERRORS, read_surface
-from .nifti_measure import aligned, load_volume
+if __package__:
+    from .native_surface import INPUT_ERRORS, read_surface
+    from .nifti_measure import aligned, load_volume
+else:
+    from native_surface import INPUT_ERRORS, read_surface
+    from nifti_measure import aligned, load_volume
 
 
 def digest(path):
