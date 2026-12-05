@@ -1,6 +1,7 @@
 """Research viewer for aligned NIfTI mask geometry."""
 import argparse
 import hashlib
+import io
 import csv
 import json
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -184,6 +185,30 @@ def project_world(points, inverse, axis, index):
     return nib.affines.apply_affine(inverse, projected), offsets
 
 
+def export_measurement(view, title):
+    row = view.export_row
+    if row is None:
+        return
+    path = filedialog.asksaveasfilename(parent=view.root, title=title,
+                                        defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+    if not path or row is not view.export_row:
+        return
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", newline="", delete=False,
+                                dir=Path(path).parent) as stream:
+            temporary = Path(stream.name)
+            writer = csv.DictWriter(stream, fieldnames=row.keys())
+            writer.writeheader()
+            writer.writerow(row)
+        temporary.replace(path)
+    except OSError as error:
+        messagebox.showerror("Could not export measurement", str(error), parent=view.root)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 class SurfaceWindow:
     def __init__(self, root):
         self.root = root
@@ -222,6 +247,12 @@ class SurfaceWindow:
         self.button = ttk.Button(panel, text="Measure", command=self.measure)
         self.button.pack(anchor="w", pady=5)
         self.button.state(["disabled"])
+        self.export_row = None
+        self.accepted_projection = None
+        self.export_button = ttk.Button(panel, text="Export native measurement CSV…",
+                                        command=lambda: export_measurement(self, "Export native measurement CSV"))
+        self.export_button.pack(anchor="w")
+        self.export_button.state(["disabled"])
         ttk.Label(panel, textvariable=self.result, justify="left").pack(anchor="w")
         controls = ttk.Frame(panel)
         controls.pack()
@@ -254,11 +285,16 @@ class SurfaceWindow:
 
     def load(self, paths, label):
         try:
-            session, volume, affine = load_surface_reference(*paths)
+            mesh_bytes = [Path(path).read_bytes() for path in paths[1:]]
+            session, volume, affine = load_surface_reference(paths[0], *(io.BytesIO(raw) for raw in mesh_bytes))
+            hashes = {role: hashlib.sha256(raw).hexdigest()
+                      for role, raw in zip(("scalp", "pial"), mesh_bytes)}
             background = grayscale(volume)
         except INPUT_ERRORS as error:
+            self.clear_result()
             messagebox.showerror("Surface selection rejected", str(error), parent=self.root)
             return False
+        self.mesh_hashes = hashes
         self.session, self.background = session, background
         self.affine = affine
         self.inverse = np.linalg.inv(affine)
@@ -318,12 +354,18 @@ class SurfaceWindow:
     def accept_projection(self):
         if self.proposal is None:
             return
+        entered = self.entered_xyz()
+        displacement = float(np.linalg.norm(np.subtract(self.proposal, entered)))
         receipt = self.proposal_text.get()
         self.point.set(" ".join(map(str, self.proposal)))
+        self.accepted_projection = entered, displacement
         self.proposal_text.set("Applied projection\n" + receipt)
         self.measure()
 
     def clear_result(self, *_):
+        self.accepted_projection = None
+        self.export_row = None
+        self.export_button.state(["disabled"])
         self.proposal = None
         self.proposal_text.set("")
         self.accept.state(["disabled"])
@@ -389,6 +431,7 @@ class SurfaceWindow:
             point = self.entered_xyz()
             result = measure_surfaces(self.session, self.source.get(), point)
         except ValueError as error:
+            self.clear_result()
             self.result.set(str(error))
             return
         lines = [f"3D distance {result['distance_mm']:.6f} mm"]
@@ -396,6 +439,20 @@ class SurfaceWindow:
             lines.append(f"{role.title()} XYZ (mm)   " + ", ".join(f"{v:.6f}" for v in xyz))
         self.result.set("\n".join(lines))
         self.endpoints = np.array([point, result["closest_point_mm"]])
+        source, target = result["source"], result["target"]
+        entered, displacement = self.accepted_projection or (("", "", ""), "")
+        row = dict(measurement_type="native triangular surfaces", world_frame=result["space"],
+                   xform_code=result["xform_code"], reference_sha256=result["reference_sha256"],
+                   source_role=source, target_role=target, source_mesh_sha256=self.mesh_hashes[source],
+                   target_mesh_sha256=self.mesh_hashes[target], euclidean_distance_mm=result["distance_mm"],
+                   source_selection="accepted projection" if self.accepted_projection else "entered XYZ",
+                   projection_displacement_mm=displacement)
+        for name, coords in (("source", point), ("target", result["closest_point_mm"]),
+                             ("projection_entered", entered)):
+            for axis, value in zip("xyz", coords):
+                row[f"{name}_{axis}_mm"] = value
+        self.export_row = row
+        self.export_button.state(["!disabled"])
         self.center(0)
 
 
@@ -579,26 +636,7 @@ class Viewer:
             self.status.set(self.status.get() + f"\nWhite ring · click, {offset:.2f} px from orange source")
 
     def export(self):
-        if self.export_row is None:
-            return
-        path = filedialog.asksaveasfilename(parent=self.root, title="Export measurement CSV",
-                                            defaultextension=".csv", filetypes=[("CSV", "*.csv")])
-        if not path:
-            return
-        temporary = None
-        try:
-            with NamedTemporaryFile(mode="w", encoding="utf-8", newline="", delete=False,
-                                    dir=Path(path).parent) as stream:
-                temporary = Path(stream.name)
-                writer = csv.DictWriter(stream, fieldnames=self.export_row.keys())
-                writer.writeheader()
-                writer.writerow(self.export_row)
-            temporary.replace(path)
-        except OSError as error:
-            messagebox.showerror("Could not export measurement", str(error), parent=self.root)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        export_measurement(self, "Export measurement CSV")
 
     def clear(self, *_):
         self.export_row = None

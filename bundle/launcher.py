@@ -101,6 +101,15 @@ def demo(check):
                 native.accept.invoke()
                 if "8.000000 mm" not in native.result.get():
                     raise RuntimeError("Accepted source projection failed")
+                output = Path(folder, "native.csv")
+                with patch("tkinter.filedialog.asksaveasfilename", return_value=str(output)):
+                    native.export_button.invoke()
+                with output.open(newline="") as stream:
+                    row, = csv.DictReader(stream)
+                if (abs(float(row["euclidean_distance_mm"]) - 8) > 1e-6
+                        or abs(float(row["projection_displacement_mm"]) - 1) > 1e-6
+                        or row["source_selection"] != "accepted projection" or row["source_role"] != "pial"):
+                    raise RuntimeError("Native projection CSV check failed")
                 native.plane.current(1)
                 native.change_plane()
                 root.update()

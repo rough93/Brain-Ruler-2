@@ -190,7 +190,7 @@ Orange and teal markers are world-orthogonal endpoint projections. Their signed
 distances use the inverse-affine plane normal, positive toward increasing slice
 index. Center controls select the nearest slice. Use **Open synthetic 8 mm
 example** for a tilted anisotropic reference and parallel triangle pair.
-Mesh contours, native CSV and real pial qualification remain pending.
+**Export native measurement CSV…** saves one native triangle measurement with the declared source and target roles, both measured XYZ endpoints in NIfTI RAS+ mm, Euclidean distance, structural and mesh file SHA-256 hashes, and transform code. After an explicitly accepted projection, separate fields preserve the originally entered XYZ and its displacement in mm. Mesh contours and anatomical pial qualification remain pending.
 
 From the checkout, run the following with a point on the selected source mesh
 in the structural image's NIfTI RAS+ world coordinates (mm). A wheel built from
