@@ -1,0 +1,429 @@
+"""Research viewer for aligned NIfTI mask geometry."""
+import argparse
+import csv
+import json
+from tempfile import NamedTemporaryFile
+import tkinter as tk
+from functools import lru_cache
+from types import MappingProxyType
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+import nibabel as nib
+import numpy as np
+from scipy.ndimage import binary_erosion
+
+if __package__:
+    from .arc_demo import ArcDemo
+    from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
+else:  # Direct source-script entry point
+    from arc_demo import ArcDemo
+    from nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
+
+
+def session_surfaces(masks):
+    """Keep at most two exact boundaries for this viewer session's read-only masks."""
+    @lru_cache(maxsize=2)
+    def triangles(role):
+        mesh = boundary(masks[role], role)
+        mesh.setflags(write=False)
+        return mesh
+
+    return triangles
+
+
+def slice_projection(masks, affines, source, point, triangles=None):
+    result = measure_pair(masks, affines, source, point, triangles)
+    world = nib.affines.apply_affine(affines[source], point)
+    inverse = np.linalg.inv(affines[source])
+    end = nib.affines.apply_affine(inverse, result["closest_point_mm"])
+    k = int(np.clip(np.floor(point[2] + 0.5), 0, masks[source].shape[2] - 1))
+    labels = masks["head"][:, :, k].astype(np.uint8) + masks["brain"][:, :, k]
+    return result, world, end, k, labels
+
+
+PLANES = ((1, 2, 0), (0, 2, 1), (0, 1, 2))
+
+
+def plane_names(affine):
+    names = []
+    for horizontal, vertical, fixed in PLANES:
+        normal = np.cross(affine[:3, horizontal], affine[:3, vertical])
+        normal = normal / np.linalg.norm(normal)
+        axis = np.argmax(abs(normal))
+        name = ("Sagittal", "Coronal", "Axial")[axis] if np.linalg.norm(
+            np.delete(normal, axis)) < 1e-6 else "Oblique"
+        names.append(f"{name} · fixed {'ijk'[fixed]}")
+    return names
+
+
+def pick_boundary(mask, role, k, click, viewport, axes=PLANES[2]):
+    """Find the closest in-slice exposed cell edge in display pixels."""
+    left, top, w, h = viewport
+    xy = np.asarray(click) - (left, top)
+    if np.any(xy < 0) or np.any(xy >= (w, h)):
+        raise ValueError("Click inside the displayed image.")
+    scale = np.array([w, h]) / np.array(mask.shape)[list(axes[:2])]
+    ij = xy / scale - 0.5
+    section = surface_mask(mask, role).transpose(axes)[:, :, k]
+    candidates = []
+    for axis in (0, 1):
+        # Each transition marks an edge between an occupied and an empty cell.
+        padding = [(0, 0), (0, 0)]
+        padding[axis] = (1, 1)
+        centers = np.argwhere(np.diff(np.pad(section, padding), axis=axis)).astype(float)
+        centers[:, axis] -= 0.5
+        along = 1 - axis
+        centers[:, along] += np.clip(ij[along] - centers[:, along], -0.5, 0.5)
+        candidates.append(centers)
+    points = np.concatenate(candidates)
+    distances = np.linalg.norm((points - ij) * scale, axis=1)
+    if not len(points) or distances.min() > 5:
+        raise ValueError("Click within 5 pixels of the selected source boundary.")
+    closest = points[distances <= distances.min() + 1e-8]
+    if np.any(np.linalg.norm((closest - closest[0]) * scale, axis=1) > 1e-7):
+        raise ValueError("Ambiguous boundary pick. Click closer to one edge.")
+    return np.append(closest[0], k)[np.argsort(axes)], float(distances.min())
+
+
+def load_background(path, shape, reference, frame_code):
+    data, affine, code = load_volume(path)
+    if data.shape != shape or code != frame_code or not aligned(reference, affine, shape):
+        raise ValueError("structural volume and masks must share a voxel grid and frame")
+    axes = reference[:3, :3] / np.linalg.norm(reference[:3, :3], axis=0)
+    if not np.allclose(axes.T @ axes, np.eye(3), atol=1e-6):
+        raise ValueError("structural view requires orthogonal voxel axes")
+    if data.dtype.kind not in "buif" or not np.isfinite(data).all():
+        raise ValueError("structural volume must contain finite real intensities")
+    low, high = np.percentile(data, [1, 99])
+    if low == high:
+        low, high = float(data.min()), float(data.max())
+    if low == high:
+        return np.zeros(shape, dtype=np.uint8)
+    return (255 * np.clip((data.astype(float) - low) / (high - low), 0, 1)).astype(np.uint8)
+
+
+def slice_rgb(masks, k, background, axes=PLANES[2]):
+    head = masks["head"].transpose(axes)[:, :, k]
+    brain = masks["brain"].transpose(axes)[:, :, k]
+    if background is None:
+        palette = np.array([[21, 27, 36], [77, 99, 113], [179, 196, 202]], dtype=np.uint8)
+        return palette[head.astype(np.uint8) + brain]
+    pixels = np.repeat(background.transpose(axes)[:, :, k, None], 3, axis=2)
+    for mask, color in ((head, [116, 158, 226]), (brain, [217, 153, 210])):
+        pixels[mask & ~binary_erosion(mask)] = color
+    return pixels
+
+
+def load_files(head, brain, structural):
+    masks, affines, code = load_mask_grid(head, brain)
+    validate_head_extent(masks["head"])
+    background = (load_background(structural, masks["head"].shape, affines["head"], code)
+                  if structural else None)
+    for array in (*masks.values(), *affines.values()):
+        array.setflags(write=False)
+    return (MappingProxyType(masks), MappingProxyType(affines)), background
+
+
+def file_summary(paths):
+    roles = ("Head", "Brain", "Structural")
+    return "\n".join(f"{role}: {Path(path).name if path else 'None'}"
+                     for role, path in zip(roles, paths))
+
+
+def measurement_row(result, world, affines):
+    source, target = result["source"], result["target"]
+    roles = {"head": "exterior head-mask boundary", "brain": "brain-mask boundary"}
+    end = np.asarray(result["closest_point_mm"])
+    vector = end - world if source == "head" else world - end
+    row = dict(source_role=roles[source], target_role=roles[target],
+               world_frame="NIfTI world RAS+ (mm)",
+               source_ijk_to_world_mm=json.dumps(affines[source].tolist()),
+               target_ijk_to_world_mm=json.dumps(affines[target].tolist()),
+               euclidean_distance_mm=result["distance_mm"],
+               vector_status="coincident; direction undefined" if result["distance_mm"] == 0
+                             else "head-to-brain geometric displacement",
+               selection="voxel coordinates", click_canvas_x_px="", click_canvas_y_px="",
+               click_slice_k="", snap_offset_px="", click_fixed_axis="", click_slice_index="")
+    for label, values in (("source", world), ("target", end), ("head_to_brain", vector)):
+        for axis, value in zip("xyz", values):
+            row[f"{label}_{axis}_mm"] = float(value)
+    return row
+
+
+class Viewer:
+    def __init__(self, root, pair, source, point, background=None, paths=None):
+        self.root = root
+        self.pair = pair
+        self.triangles = session_surfaces(pair[0])
+        self.background = background
+        self.overlay = None
+        root.title("Brain-Ruler · Research geometry")
+        frame = ttk.Frame(root, padding=12)
+        frame.pack()
+        ttk.Label(frame, text="Segmented surface distance", font=("TkDefaultFont", 16)).pack(anchor="w")
+        files = ttk.Frame(frame)
+        files.pack(anchor="w", pady=4)
+        ttk.Button(files, text="Open masks…", command=self.open_files).pack(side="left")
+        self.include_structural = tk.BooleanVar(value=False)
+        ttk.Checkbutton(files, text="Include structural image", variable=self.include_structural).pack(side="left")
+        self.demo_window = None
+        self.demo_button = ttk.Button(files, text="Synthetic landmark demo…", command=self.open_demo)
+        self.demo_button.pack(side="left", padx=4)
+        self.files = tk.StringVar(value=file_summary(paths) if paths else "")
+        ttk.Label(frame, textvariable=self.files, wraplength=430, justify="left").pack(anchor="w")
+        controls = ttk.Frame(frame)
+        controls.pack(anchor="w", pady=8)
+        ttk.Label(controls, text="From").pack(side="left")
+        self.source = tk.StringVar(value=source)
+        direction = ttk.Combobox(controls, textvariable=self.source, values=("head", "brain"),
+                                 state="readonly", width=6)
+        direction.pack(side="left", padx=5)
+        self.point = tk.StringVar(value=" ".join(map(str, point)) if point else "")
+        ttk.Label(controls, text="Source voxel (i j k)").pack(side="left")
+        entry = ttk.Entry(controls, textvariable=self.point, width=20)
+        entry.pack(side="left", padx=5)
+        ttk.Button(controls, text="Measure", command=self.draw).pack(side="left")
+        self.picking = tk.BooleanVar(value=False)
+        ttk.Checkbutton(frame, text="Pick source boundary on slice (within 5 pixels)",
+                        variable=self.picking).pack(anchor="w")
+        self.view = tk.Canvas(frame, width=400, height=320, bg="#151b24", highlightthickness=0)
+        self.view.pack(fill="x")
+        self.view.bind("<Button-1>", self.pick)
+        self.export_button = ttk.Button(frame, text="Export measurement CSV…", command=self.export)
+        self.export_button.pack(anchor="w", pady=4)
+        self.status = tk.StringVar()
+        ttk.Label(frame, textvariable=self.status, justify="left", wraplength=430).pack(anchor="w", pady=6)
+        nav = ttk.Frame(frame)
+        nav.pack(anchor="w")
+        self.plane = ttk.Combobox(nav, values=plane_names(pair[1]["head"]), state="readonly", width=20)
+        self.plane.current(2)
+        self.plane.pack(side="left")
+        self.plane.bind("<<ComboboxSelected>>", lambda _: self.change_plane())
+        for index, name in enumerate(("Source", "Target")):
+            ttk.Button(nav, text=f"Center {name.lower()}", command=lambda i=index: self.center(i)).pack(side="left")
+        self.orientation = tk.StringVar()
+        ttk.Label(frame, textvariable=self.orientation).pack(anchor="w")
+        self.k = tk.IntVar(value=pair[0]["head"].shape[2] // 2)
+        self.slider = tk.Scale(frame, label="Voxel slice",
+                               from_=0, to=pair[0]["head"].shape[2]-1, orient="horizontal",
+                               variable=self.k, command=lambda _: self.render())
+        self.slider.pack(fill="x")
+        self.legend = ttk.Label(frame, text="Blue · head outline     Mauve · brain outline")
+        if background is not None:
+            self.legend.pack(anchor="w")
+        self.point.trace_add("write", self.clear)
+        direction.bind("<<ComboboxSelected>>", lambda _: self.draw())
+        entry.bind("<Return>", lambda _: self.draw())
+        self.clear()
+        if point:
+            self.draw()
+
+    def open_demo(self):
+        if self.demo_window is None or not self.demo_window.winfo_exists():
+            self.demo_window = tk.Toplevel(self.root)
+            self.demo = ArcDemo(self.demo_window)
+        self.demo_window.lift()
+
+    def open_files(self):
+        paths = []
+        roles = ["head mask", "brain mask"]
+        if self.include_structural.get():
+            roles.append("structural image")
+        for role in roles:
+            path = filedialog.askopenfilename(parent=self.root, title=f"Select {role}",
+                                              filetypes=[("NIfTI", ("*.nii", "*.nii.gz"))])
+            if not path:
+                return
+            paths.append(path)
+        if len(paths) == 2:
+            paths.append(None)
+        try:
+            pair, background = load_files(*paths)
+        except (ValueError, KeyError, OSError, EOFError, nib.filebasedimages.ImageFileError,
+                nib.spatialimages.HeaderDataError, np.linalg.LinAlgError) as error:
+            messagebox.showerror("Could not open selection",
+                                 f"{file_summary(paths)}\n\n{error}\n\nPrevious session retained.",
+                                 parent=self.root)
+            return
+
+        self.pair, self.background = pair, background
+        self.triangles = session_surfaces(pair[0])
+        self.overlay = None
+        self.plane.configure(values=plane_names(pair[1]["head"]))
+        self.plane.current(2)
+        self.change_plane()
+        self.files.set(file_summary(paths))
+        self.root.title("Brain-Ruler · Research geometry")
+        if background is None:
+            self.legend.pack_forget()
+        else:
+            self.legend.pack(anchor="w")
+        self.point.set("")  # Also clears the measurement and redraws the new slice.
+
+    @property
+    def axes(self):
+        return PLANES[self.plane.current()]
+
+    def center(self, endpoint):
+        if self.overlay is not None:
+            axis = self.axes[2]
+            depth = self.pair[0]["head"].shape[axis]
+            self.k.set(int(np.clip(np.floor(self.overlay[endpoint][axis] + .5), 0, depth - 1)))
+            self.render()
+
+    def change_plane(self):
+        depth = self.pair[0]["head"].shape[self.axes[2]]
+        self.slider.configure(to=depth - 1)
+        if self.overlay is None:
+            self.k.set(depth // 2)
+            self.render()
+        else:
+            self.center(0)
+
+    def pick(self, event):
+        if not self.picking.get():
+            return
+        role = self.source.get()
+        click = (event.x, event.y)
+        try:
+            point, offset = pick_boundary(self.pair[0][role], role, self.k.get(), click, self.viewport, self.axes)
+        except ValueError as error:
+            self.point.set("")
+            self.status.set(str(error))
+            return
+        self.point.set(" ".join(str(v) for v in point))
+        self.draw()
+        if self.overlay is not None:
+            self.clicked = click
+            self.export_row.update(selection="slice boundary pick", click_canvas_x_px=click[0],
+                                   click_canvas_y_px=click[1], click_slice_k=self.k.get() if self.axes[2] == 2 else "",
+                                   click_fixed_axis="ijk"[self.axes[2]], click_slice_index=self.k.get(),
+                                   snap_offset_px=offset)
+            self.render()
+            self.status.set(self.status.get() + f"\nWhite ring · click, {offset:.2f} px from orange source")
+
+    def export(self):
+        if self.export_row is None:
+            return
+        path = filedialog.asksaveasfilename(parent=self.root, title="Export measurement CSV",
+                                            defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        temporary = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", newline="", delete=False,
+                                    dir=Path(path).parent) as stream:
+                temporary = Path(stream.name)
+                writer = csv.DictWriter(stream, fieldnames=self.export_row.keys())
+                writer.writeheader()
+                writer.writerow(self.export_row)
+            temporary.replace(path)
+        except OSError as error:
+            messagebox.showerror("Could not export measurement", str(error), parent=self.root)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    def clear(self, *_):
+        self.export_row = None
+        self.export_button.state(["disabled"])
+        self.clicked = None
+        self.overlay = None
+        self.render()
+        self.status.set("Enter three coordinates on the selected source boundary.")
+
+    def draw(self):
+        self.clear()
+        try:
+            point = np.array([float(x) for x in self.point.get().split()])
+            result, world, end, k, _ = slice_projection(*self.pair, self.source.get(), point, self.triangles)
+        except ValueError as error:
+            self.status.set(str(error))
+            return
+
+        self.overlay = (point, end, k)
+        self.center(0)
+        self.show_result(result, world)
+        self.export_row = measurement_row(result, world, self.pair[1])
+        self.export_button.state(["!disabled"])
+
+    def render(self):
+        self.view.delete("all")
+        k = self.k.get()
+        u, v, axis = self.axes
+        legend = f"+{'ijk'[u]} right · +{'ijk'[v]} down · {'ijk'[axis]} = {k}"
+        self.orientation.set(legend)
+        rgb = slice_rgb(self.pair[0], k, self.background, self.axes)
+        ni, nj = rgb.shape[:2]
+        di, dj = nib.affines.voxel_sizes(self.pair[1]["head"])[[u, v]]
+        scale = min(380 / (ni * di), 300 / (nj * dj))
+        w, h = max(1, round(ni * di * scale)), max(1, round(nj * dj * scale))
+        left, top = (400 - w) / 2, (320 - h) / 2
+        self.viewport = (left, top, w, h)
+        xs = np.minimum(((np.arange(w) + .5) * ni / w).astype(int), ni - 1)
+        ys = np.minimum(((np.arange(h) + .5) * nj / h).astype(int), nj - 1)
+        pixels = rgb[xs[None, :], ys[:, None]]
+        self.image = tk.PhotoImage(data=f"P6\n{w} {h}\n255\n".encode() + pixels.tobytes(), format="PPM")
+        self.view.create_image(left, top, anchor="nw", image=self.image)
+        if self.overlay is None:
+            return
+        point, end, _ = self.overlay
+        endpoints = [(left + (p[u]+.5)*w/ni, top + (p[v]+.5)*h/nj) for p in (point, end)]
+        self.view.create_line(*endpoints, fill="#fff3ab", width=3)
+        offsets = []
+        for (x, y), p, role, color in zip(endpoints, (point, end), ("Source", "Target"), ("#ffae58", "#69e2d0")):
+            delta = p[axis] - k
+            on_plane = abs(delta) < 1e-6
+            radius = 4 if on_plane else (8 if role == "Source" else 6)
+            self.view.create_oval(x-radius, y-radius, x+radius, y+radius,
+                                  fill=color if on_plane else "", outline=color, width=2)
+            offsets.append(f"{role} " + ("on plane" if on_plane else f"off ({delta:+.2f} vox)"))
+        self.orientation.set(legend + "\n" + " · ".join(offsets))
+
+        if (self.clicked is not None and self.export_row["click_fixed_axis"] == "ijk"[axis]
+                and self.export_row["click_slice_index"] == k):
+            x, y = self.clicked
+            self.view.create_oval(x-7, y-7, x+7, y+7, outline="white", width=2)
+
+    def show_result(self, result, world):
+
+        def xyz(values):
+            return ", ".join(f"{v:.3f}" for v in values)
+
+        self.status.set(f"3D distance {result['distance_mm']:.3f} mm   ·   line shows voxel-plane projection\n"
+                        f"Orange · {result['source']} NIfTI world XYZ (mm)   {xyz(world)}\n"
+                        f"Teal · {result['target']} NIfTI world XYZ (mm)   {xyz(result['closest_point_mm'])}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--structural", help="aligned orthogonal-grid NIfTI intensity volume")
+    parser.add_argument("--synthetic-arcs", action="store_true", help="open the isolated synthetic scalp-map demo")
+    parser.add_argument("--head")
+    parser.add_argument("--brain")
+    parser.add_argument("--from", dest="source", choices=("head", "brain"), default="head")
+    parser.add_argument("--point", nargs=3, type=float)
+    args = parser.parse_args()
+    if args.synthetic_arcs:
+        if any((args.head, args.brain, args.structural, args.point)):
+            parser.error("the synthetic scalp map uses only its built-in fixture")
+        root = tk.Tk()
+        ArcDemo(root)
+        root.mainloop()
+        return
+    if not args.head or not args.brain:
+        parser.error("measurement mode requires both --head and --brain")
+    try:
+        paths = (args.head, args.brain, args.structural)
+        pair, background = load_files(*paths)
+        root = tk.Tk()
+    except (ValueError, KeyError, OSError, EOFError, tk.TclError, nib.filebasedimages.ImageFileError,
+            nib.spatialimages.HeaderDataError, np.linalg.LinAlgError) as error:
+        parser.error(str(error))
+    Viewer(root, pair, args.source, args.point, background, paths)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

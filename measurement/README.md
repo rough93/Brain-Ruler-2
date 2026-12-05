@@ -1,0 +1,240 @@
+# Point-to-surface measurement
+
+Run from the repository root with Python 3 and NumPy. Save this synthetic scene as scene.json.
+
+```json
+{"affine":[[1,0,0,0],[0,1,0,0],[0,0,2,0],[0,0,0,1]],"scalp":[[[0,0,3],[4,0,3],[0,4,3]]],"cortex":[[[0,0,0],[4,0,0],[0,4,0]]]}
+```
+
+```sh
+python measurement/measure.py scene.json --from scalp --point 1 1 3
+python -m unittest discover -s measurement -v
+```
+
+The example returns 6 mm and world endpoint [1, 1, 0]. For the reverse direction use
+`--from cortex --point 1 1 0`. The caller supplies a point selected on the source
+surface. The core trusts that selection. Both meshes and the point share one NIfTI
+voxel frame (zero-based i,j,k, integer coordinates at voxel centers, fractional
+coordinates allowed). Supply the image's full voxel-to-world affine with spatial
+units converted to mm, including translation. Each mesh is an ordered list of
+nondegenerate triangles, each given by three vertices from the segmented boundary.
+Only the opposing mesh is queried. NIfTI reading and surface extraction are upstream.
+
+`measure(point, triangles, affine)` returns the unsigned minimum Euclidean distance
+in mm, its world-space endpoint in mm, and the zero-based index in the target mesh.
+It projects onto each triangle plane and checks the finite edges, including their
+endpoints. Winding is immaterial. Equal computed distances select the first listed
+triangle. Runtime and temporary storage scale linearly with target triangle count.
+Invalid geometry raises ValueError. CLI input errors exit with status 2.
+
+In the MATLAB driver, direct_search(FV3,target_coords) queries cortex and
+inverse_search(FV2,target_coords) queries scalp. Both wrap point2trimesh.
+pre_process_func.m constructs FV2 and FV3 from subsampled ind2sub coordinates
+and convexHull. The Python interface consumes explicit segmentation triangles
+so that recesses remain represented. EEG mapping uses a separate search.m path.
+
+## NIfTI mask entry point
+
+Install SciPy, NiBabel and NumPy in a Python environment (tested with NiBabel 5.5.0
+and NumPy 2.3.5). From the repo root run the nested-box commands in
+[examples](../examples/README.md).
+
+Supply two aligned single-file NIfTI-1 or NIfTI-2 masks (.nii or .nii.gz).
+Each must be 3D, with both 0 and 1 present after intensity scaling. The brain
+foreground must be contained by the head foreground. A supplied brain mask
+measures its own segmentation boundary. Interpreting this boundary as cortical
+surface requires independent justification.
+
+The importer accepts metre, millimetre and micron headers and converts the
+entire affine to mm. At least one valid coded sform or qform is required.
+If both are coded, they must agree on frame code and map every field-of-view
+corner within 0.001 mm. The sform is then used. Both files must have matching
+dimensions and satisfy the same frame and coordinate checks. Resolve conflicting
+metadata or register/resample upstream using known provenance.
+
+Each foreground voxel occupies a closed cell extending half a voxel on each
+side of its centre. Head faces contribute only where they meet exterior air connected to the
+image edge through voxel faces (6-connectivity). This excludes enclosed void
+walls for both source selection and target queries. Head foreground touching
+any volume edge blocks measurement in either direction. Boundary-open cavities
+remain part of this geometric exterior; mask review is needed to determine
+whether a returned endpoint represents scalp. Padding cropped data cannot
+recover missing anatomy.
+
+For the brain mask all exposed faces contribute, including cavity walls. The
+voxel-cell boundary is stair-stepped and has not been validated as a pial surface.
+Pass the selected point in source voxel coordinates within 0.001 mm of its
+boundary. The CLI measures from the supplied point and returns the closest world
+endpoint in mm. Dense mask and mesh storage limits practical input size.
+
+## Research slice viewer
+
+With Python's Tk bindings and a desktop display, run from the repository root.
+Use a fresh output directory for the first command, or reuse existing example masks.
+
+```sh
+python examples/nested_boxes.py boxes
+python measurement/viewer.py --head boxes/head.nii.gz --brain boxes/brain.nii.gz --from head --point 0.5 4 4
+```
+
+Choose head or brain, enter a source boundary point in voxel i j k and press
+Measure or Return. For the reverse example select brain and enter 2.5 4 4.
+The image displays segmented masks on the nearest source k slice. Increasing i
+runs right and increasing j runs down. The line joins the projected endpoints
+in index space. Out-of-plane segments can appear shortened or collapse to one
+pixel. The reported XYZ endpoints and distance use the full 3D affine in mm.
+This research view displays geometry only and provides no clinical navigation
+or coil prescription.
+
+### Requested UI roadmap
+
+Add a **Start from** dropdown with left preauricular landmark, right preauricular
+landmark, nasion, and inion. Draw two explicitly directed scalp-arc measurements
+in cm on the map. Switching origins must preserve target XYZ. When a required
+landmark is unavailable, show that state and leave the measurement unavailable
+without guessing its location. CPC and scalp-arc calculations are deferred.
+
+### Optional structural background
+
+Generate the nested-box example in a fresh directory, then run:
+
+```sh
+python measurement/viewer.py --head boxes/head.nii.gz --brain boxes/brain.nii.gz --structural boxes/structural.nii.gz --from head --point 0.5 4 4
+```
+
+The generated intensity ramp is synthetic. The optional volume must have finite
+real intensities and pass the same coded-affine, unit, shape and alignment checks
+as the masks. Structural mode supports orthogonal voxel grids, including oblique orientations.
+The selector identifies the fixed voxel axis and names anatomical planes only
+when their normals align with a world axis. The displayed axes increase right
+and down as labeled. No registration or anatomical reformatting is performed.
+
+Use the slider to browse the selected plane or center the nearest slice on
+either endpoint. The line projects the full 3D measurement into the current
+voxel view. Filled markers indicate endpoints on the exact slice centre plane;
+rings and signed voxel offsets identify endpoints away from it. Display scaling
+uses voxel spacing. Grayscale uses the volume-wide 1st and 99th percentiles.
+Blue and mauve outline the head and brain masks. Without a structural image,
+the viewer draws filled masks. CSV picks record the fixed voxel axis and slice
+index; the original click_slice_k field applies to fixed-k picks.
+
+### Install the research wheel
+
+In an activated Python 3.10+ virtual environment, run these commands from
+the repository root. The viewer also requires a Python installation with Tk
+and a graphical display.
+
+```sh
+python -m pip wheel --no-deps --wheel-dir dist .
+python -m pip install dist/brain_ruler-0.1.0.dev0-py3-none-any.whl
+```
+
+From any directory, use `brain-ruler-measure` for triangle JSON,
+`brain-ruler-nifti` for binary masks, and `brain-ruler-viewer` for the
+slice viewer. Each accepts the same arguments as its source script.
+The wheel contains Python code. Pip installs its scientific dependencies.
+
+### Four-origin synthetic geometry prototype
+
+`synthetic_arcs.directed_arcs(origin, landmarks_mm, target_mm, radius_mm)`
+models a sphere centred at world (0,0,0) in RAS mm. Supply all five exact
+cardinal landmarks: left/right preauricular at −X/+X, nasion/inion at +Y/−Y,
+and Cz at +Z, each one radius from the centre. Targets must lie on the sphere
+strictly above its base. No landmark is inferred. Each returned arc carries
+its direction, exact spherical length in cm and 65 ordered XYZ display samples.
+
+Published CPC uses the scalp section through nasion, Cz and inion and the
+section through both preauricular landmarks and the target. Its two coordinates
+are fractions measured from nasion and the left preauricular landmark along
+their respective curves. See the Methods section of
+[Transcranial brain atlas](https://pmc.ncbi.nlm.nih.gov/articles/PMC6124906/).
+
+This prototype instead describes two consecutive lengths. Starting from
+nasion or inion, follow the upper midline arc to its intersection with the
+target section, then follow that section to the target. Starting from either
+ear, exchange the landmark pairs: the reference arc crosses Cz between the
+ears and the target section passes through nasion and inion. On this sphere
+both sections are great circles. The returned target remains the input world
+point for every origin. The ear-origin exchange is an experimental convention;
+these lengths are not CPC coordinates. No anatomical mesh, landmark detection
+or placement use is supported. Before GUI integration, review the route
+convention and define how to select or reject ambiguous plane/mesh intersections.
+
+To pick a point, choose the source mask and slice, enable **Pick source boundary
+on slice**, and click near its outline. The picker uses the exposed voxel-cell
+edges in that slice and the same exterior-air rule as the head measurement.
+Within 5 screen pixels, a unique nearest edge point becomes the orange source.
+The white ring marks the click; the readout gives their screen offset. Outside,
+distant, and tied picks clear the result. The entry shows the selected source
+voxel coordinates and remains editable. Picking uses screen distance only for
+selection; measurement between surfaces still uses full 3D world millimetres.
+
+Use **Export measurement CSV…** after a successful measurement to save one row.
+Source and target XYZ are the measured endpoints in NIfTI world RAS+ millimetres.
+The source and target voxel-to-world matrices are JSON arrays in row-major order.
+The head-to-brain vector is brain endpoint minus head endpoint in either query
+direction. Coincident endpoints have zero displacement and undefined direction.
+This axis describes mask geometry only; it provides no coil pose. The brain
+endpoint belongs to the supplied segmentation and has no pial-surface validation.
+For a slice pick, separate fields give the original canvas pixels, source slice
+index and screen-space snap distance. File paths and volume data are omitted.
+
+### Native scalp and pial triangles (CLI)
+
+From the checkout, run the following with a point on the selected source mesh
+in the structural image's NIfTI RAS+ world coordinates (mm). A wheel built from
+this revision provides the equivalent `brain-ruler-surfaces` command.
+
+```sh
+python -m measurement.native_surface --structural T1.nii.gz \
+  --pial pial.npz --scalp scalp.npz --from pial --point-mm X Y Z
+```
+
+Each input NPZ is an indexed triangle mesh. Its exporter must establish the
+surface role, registration, coordinate convention and units from the upstream
+surface provenance. With coordinates already in the structural image's world
+mm frame, write each surface with the following schema:
+
+```python
+np.savez(path, vertices=world_vertices_mm, faces=zero_based_triangle_indices,
+         role=role, space="NIfTI-RAS+-mm", reference_sha256=structural_file_digest,
+         xform_code=coded_structural_frame)
+```
+
+Use scalar strings for role (`pial` or `scalp`), space and lowercase SHA-256
+of the exact structural file bytes. The transform code is a scalar integer.
+Vertices are numeric N×3 and faces are integral M×3. Use the cortical
+gray-matter outer surface and the exterior skin surface. Keep both hemispheres
+when the intended target covers both. Apply any documented upstream transform
+once during export. If registration, units or boundary identity are unknown,
+the surface is ineligible.
+
+The importer matches both reference digests and transform codes against the
+coded T1, checks finite vertices and image extent, and rejects invalid indices
+and degenerate triangles. Digest and bounds checks cannot establish anatomical
+registration or detect incorrect upstream declarations. The source point must
+be within 0.000001 mm of a source triangle. The output gives the supplied
+source XYZ, exact nearest opposing triangle point in world mm, distance and
+zero-based target face index. Mesh completeness, topology and pial accuracy
+require independent review.
+
+**Ernie v4.1 inventory.** Under `m2m_ernie/surfaces/` the archive contains
+`lh.central.gii`, `lh.sphere.gii`, `lh.sphere.reg.gii` and their three
+right-hemisphere counterparts. It also contains `m2m_ernie/ernie.msh`, a head
+volume mesh. SimNIBS documents subject-space world mm relative to the original
+T1. The central cortical and spherical registration surfaces do not supply an
+explicit pial pair. The release mentions FreeSurfer-informed improvements to
+meshing, but ships no named Ernie pial GIFTIs or dedicated outer scalp surface.
+The CLI does not infer pial or outer scalp identity from a generic FEM tissue
+tag. No native Ernie endpoint pair was qualified. The next step is to obtain
+the provenance-linked pial reconstructions and verify the exterior scalp
+interface and coordinate transform against the same T1 before conversion.
+[Release](https://github.com/simnibs/example-dataset/releases/tag/v4.1) ·
+[SimNIBS coordinate conventions](https://simnibs.github.io/simnibs/build/html/documentation/coordinates.html)
+
+Launch the standalone synthetic map mode with
+`python measurement/viewer.py --synthetic-arcs`. **Start from** selects one of
+four cardinal landmarks on the 100 mm hemisphere. The superior projection
+shows each directed leg; the reported lengths follow the curved surface.
+Switching origins preserves the fixture's target XYZ. This mode uses only the
+built-in hemisphere and is unavailable for loaded MRI data.

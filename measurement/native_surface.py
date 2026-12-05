@@ -1,0 +1,69 @@
+"""Measure between declared pial and outer scalp triangles in structural MRI world mm."""
+import argparse
+import hashlib
+import json
+from zipfile import BadZipFile
+
+import nibabel as nib
+import numpy as np
+
+from .measure import measure
+from .nifti_measure import load_volume
+
+
+def read_surface(path, role, digest, code, inverse, shape):
+    with np.load(path, allow_pickle=False) as data:
+        required = {"role", "space", "reference_sha256", "xform_code", "vertices", "faces"}
+        if set(data.files) != required or len(data.files) != len(required):
+            raise ValueError(f"{role}: invalid surface fields")
+        for key, expected in (("role", role), ("space", "NIfTI-RAS+-mm"),
+                              ("reference_sha256", digest)):
+            value = data[key]
+            if value.shape != () or value.dtype.kind != "U" or value.item() != expected:
+                raise ValueError(f"{role}: incompatible {key}")
+        frame = data["xform_code"]
+        if frame.shape != () or frame.dtype.kind not in "iu" or frame.item() != code:
+            raise ValueError(f"{role}: incompatible xform_code")
+        verts, faces = data["vertices"], data["faces"]
+    if (verts.ndim != 2 or verts.shape[1] != 3 or verts.dtype.kind not in "fiu"
+            or not np.isfinite(verts).all()):
+        raise ValueError(f"{role}: expected finite XYZ vertices")
+    if (faces.ndim != 2 or faces.shape[1] != 3 or faces.dtype.kind not in "iu"
+            or not len(faces) or faces.min() < 0 or faces.max() >= len(verts)):
+        raise ValueError(f"{role}: invalid triangle indices")
+    voxels = nib.affines.apply_affine(inverse, verts)
+    if np.any(voxels < -0.500001) or np.any(voxels > np.asarray(shape) - 0.499999):
+        raise ValueError(f"{role}: vertex outside reference image")
+    return verts[faces]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("structural", "pial", "scalp"):
+        parser.add_argument("--" + name, required=True)
+    parser.add_argument("--from", dest="source", choices=("pial", "scalp"), required=True)
+    parser.add_argument("--point-mm", type=float, nargs=3, required=True)
+    args = parser.parse_args()
+    try:
+        volume, affine, code = load_volume(args.structural)
+        with open(args.structural, "rb") as stream:
+            hashed = hashlib.sha256()
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                hashed.update(block)
+        target = "scalp" if args.source == "pial" else "pial"
+        for role in (args.source, target):
+            triangles = read_surface(getattr(args, role), role, hashed.hexdigest(), code,
+                                     np.linalg.inv(affine), volume.shape)
+            result = measure(args.point_mm, triangles, np.eye(4))
+            if role == args.source and result["distance_mm"] > 1e-6:
+                raise ValueError("selected point is off the source surface")
+        print(json.dumps(dict(source=args.source, target=target, source_xyz_mm=args.point_mm,
+                              space="NIfTI-RAS+-mm", reference_sha256=hashed.hexdigest(),
+                              xform_code=code, **result), allow_nan=False))
+    except (OSError, ValueError, TypeError, EOFError, KeyError, BadZipFile,
+            nib.filebasedimages.ImageFileError, nib.spatialimages.HeaderDataError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()
