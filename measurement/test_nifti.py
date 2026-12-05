@@ -131,5 +131,5 @@ class NiftiCLI(unittest.TestCase):
         moved = nib.Nifti1Image(np.asarray(image.dataobj), oblique)
         moved.header.set_xyzt_units("mm")
         nib.save(moved, path)
-        with self.assertRaisesRegex(ValueError, "axial"):
+        with self.assertRaisesRegex(ValueError, "orthogonal"):
             load_background(path, shape, oblique, code)

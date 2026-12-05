@@ -104,16 +104,19 @@ python measurement/viewer.py --head boxes/head.nii.gz --brain boxes/brain.nii.gz
 
 The generated intensity ramp is synthetic. The optional volume must have finite
 real intensities and pass the same coded-affine, unit, shape and alignment checks
-as the masks. Structural mode supports orthogonal grids whose i–j planes are
-axial in NIfTI world space. Other orientations require upstream preparation.
-The viewer performs no registration or volume resampling.
+as the masks. Structural mode supports orthogonal voxel grids, including oblique orientations.
+The selector identifies the fixed voxel axis and names anatomical planes only
+when their normals align with a world axis. The displayed axes increase right
+and down as labeled. No registration or anatomical reformatting is performed.
 
-Use the k slider to browse slices. Structural slices preserve the physical pixel
-aspect ratio, with i increasing right and j down regardless of patient orientation.
-Grayscale uses the volume-wide 1st and 99th percentiles. Blue and mauve outline the
-head and brain masks on the displayed slice. Browsing keeps the 3D result and
-shows the projected segment only on the source slice. Omit the structural argument
-for the index-space mask view.
+Use the slider to browse the selected plane or center the nearest slice on
+either endpoint. The line projects the full 3D measurement into the current
+voxel view. Filled markers indicate endpoints on the exact slice centre plane;
+rings and signed voxel offsets identify endpoints away from it. Display scaling
+uses voxel spacing. Grayscale uses the volume-wide 1st and 99th percentiles.
+Blue and mauve outline the head and brain masks. Without a structural image,
+the viewer draws filled masks. CSV picks record the fixed voxel axis and slice
+index; the original click_slice_k field applies to fixed-k picks.
 
 ### Install the research wheel
 

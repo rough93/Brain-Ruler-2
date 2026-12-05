@@ -166,3 +166,64 @@ class MeasurementExport(unittest.TestCase):
                                    ("head_to_brain", [0, -distance, 0])):
                 np.testing.assert_allclose([row[f"{name}_{a}_mm"] for a in "xyz"], expected)
             self.assertEqual("undefined" in row["vector_status"], distance == 0)
+
+
+class PlaneNavigation(unittest.TestCase):
+    def test_non_cubic_planes_and_picks(self):
+        from viewer import PLANES, pick_boundary, plane_names, slice_rgb
+
+        head = np.zeros((7, 9, 11), bool)
+        head[1:-1, 1:-1, 1:-1] = True
+        masks = dict(head=head, brain=np.zeros_like(head))
+        texture = np.arange(head.size, dtype=np.uint8).reshape(head.shape)
+        for axes in PLANES:
+            u, v, axis = axes
+            rgb = slice_rgb(masks, 3, texture, axes)
+            self.assertEqual(rgb.shape, (head.shape[u], head.shape[v], 3))
+            ijk = np.zeros(3, dtype=int)
+            ijk[[u, v, axis]] = [2, 4, 3]
+            self.assertEqual(rgb[2, 4, 0], texture[tuple(ijk)])
+            picked, offset = pick_boundary(head, "head", 3, (10, 45),
+                                           (0, 0, head.shape[u]*10, head.shape[v]*10), axes)
+            np.testing.assert_allclose(picked[list(axes)], [.5, 4, 3])
+            self.assertEqual(offset, 0)
+        affine = np.array([[0, -3, 0, 0], [2, 0, 0, 0], [0, 0, -4, 0], [0, 0, 0, 1.]])
+        self.assertEqual(plane_names(affine), ["Coronal · fixed i", "Sagittal · fixed j", "Axial · fixed k"])
+        affine[:3, :3] = np.array([[.8, -.6, 0], [.6, .8, 0], [0, 0, 1]]) @ affine[:3, :3]
+        self.assertIn("Oblique", plane_names(affine)[0])
+
+    def test_live_plane_switch_and_center(self):
+        import tkinter as tk
+        from viewer import Viewer
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        head = np.zeros((7, 9, 11), bool)
+        head[1:-1, 1:-1, 1:-1] = True
+        brain = np.zeros_like(head)
+        brain[2:-2, 2:-2, 3:-3] = True
+        masks = dict(head=head, brain=brain)
+        affines = dict.fromkeys(masks, np.diag([2, 3, 4, 1]))
+        view = Viewer(root, (masks, affines), "head", [.5, 4, 5])
+        root.update()
+        row = view.export_row
+        self.assertEqual(row["euclidean_distance_mm"], 2)
+        view.plane.current(0)
+        view.plane.event_generate("<<ComboboxSelected>>")
+        root.update()
+        self.assertEqual(int(view.slider.cget("to")), 6)
+        self.assertIn("Target off", view.orientation.get())
+        view.center(1)
+        self.assertEqual(view.k.get(), 2)
+        self.assertIs(view.export_row, row)
+        view.plane.current(1)
+        view.change_plane()
+        view.picking.set(True)
+        left, top, w, h = view.viewport
+        view.view.event_generate("<Button-1>", x=round(left+w/7), y=round(top+h/2))
+        self.assertEqual(view.export_row["click_fixed_axis"], "j")
+        self.assertEqual(view.export_row["click_slice_index"], 4)
+        self.assertEqual(view.export_row["click_slice_k"], "")
