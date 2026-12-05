@@ -16,12 +16,12 @@ from scipy.ndimage import binary_erosion
 
 if __package__:
     from .volume_examples import NAMES, HEAD_POINTS, write_example
-    from .native_surface import load_surface_reference, measure_surfaces, INPUT_ERRORS
+    from .native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
     from volume_examples import NAMES, HEAD_POINTS, write_example
-    from native_surface import load_surface_reference, measure_surfaces, INPUT_ERRORS
+    from native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
     from arc_demo import ArcDemo
     from nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 
@@ -194,6 +194,17 @@ class SurfaceWindow:
         ttk.Label(panel, text="Source XYZ on mesh · NIfTI RAS+ world mm").pack(anchor="w", pady=(8, 0))
         entry = ttk.Entry(panel, textvariable=self.point, width=42)
         entry.pack(anchor="w")
+        actions = ttk.Frame(panel)
+        actions.pack(anchor="w")
+        self.preview = ttk.Button(actions, text="Preview nearest source XYZ", command=self.preview_projection)
+        self.preview.pack(side="left")
+        self.preview.state(["disabled"])
+        self.accept = ttk.Button(actions, text="Use proposed XYZ", command=self.accept_projection)
+        self.accept.pack(side="left")
+        self.accept.state(["disabled"])
+        self.proposal = None
+        self.proposal_text = tk.StringVar(root)
+        ttk.Label(panel, textvariable=self.proposal_text, justify="left").pack(anchor="w")
         self.button = ttk.Button(panel, text="Measure", command=self.measure)
         self.button.pack(anchor="w", pady=5)
         self.button.state(["disabled"])
@@ -242,6 +253,7 @@ class SurfaceWindow:
         self.change_plane()
         self.files.set(label)
         self.button.state(["!disabled"])
+        self.preview.state(["!disabled"])
         return True
 
     def example(self):
@@ -266,7 +278,40 @@ class SurfaceWindow:
                 self.point.set(" ".join(map(str, nib.affines.apply_affine(affine, [15,14,10]))))
                 self.measure()
 
+    def entered_xyz(self):
+        point = [float(v) for v in self.point.get().split()]
+        if len(point) != 3 or not np.isfinite(point).all():
+            raise ValueError("Enter three finite world XYZ coordinates in mm.")
+        return point
+
+    def preview_projection(self):
+        self.clear_result()
+        try:
+            entered = self.entered_xyz()
+            result = propose_source(self.session, self.source.get(), entered)
+        except ValueError as error:
+            self.proposal_text.set(str(error))
+            return
+        self.proposal = result["closest_point_mm"]
+        def xyz(values):
+            return ", ".join(f"{v:.8f}" for v in values)
+        self.proposal_text.set(f"Entered XYZ (mm)   {xyz(entered)}\n"
+                               f"Proposed {self.source.get()} XYZ (mm)   {xyz(self.proposal)}\n"
+                               f"Displacement   {result['distance_mm']:.6f} mm")
+        self.accept.state(["!disabled"])
+
+    def accept_projection(self):
+        if self.proposal is None:
+            return
+        receipt = self.proposal_text.get()
+        self.point.set(" ".join(map(str, self.proposal)))
+        self.proposal_text.set("Applied projection\n" + receipt)
+        self.measure()
+
     def clear_result(self, *_):
+        self.proposal = None
+        self.proposal_text.set("")
+        self.accept.state(["disabled"])
         self.result.set("")
         self.endpoints = None
         self.render()
@@ -314,16 +359,18 @@ class SurfaceWindow:
                 x,y = left+(pos[u]+.5)*w/nu, top+(pos[v]+.5)*h/nv
                 self.canvas.create_oval(x-r,y-r,x+r,y+r,outline=color,width=2,
                                         fill=color if abs(delta)<1e-6 else "", tags="endpoint")
-                text += f"\n{label} ({'orange' if label=='Source' else 'teal'}) · projected · {delta:+.3f} mm from plane"
+                if abs(delta) < 1e-6:
+                    location = "on plane · 0 mm"
+                else:
+                    location = f"projected · {delta:+.3f} mm from plane" if abs(delta) >= .0005 else f"projected · {delta:+.2e} mm from plane"
+                text += f"\n{label} ({'orange' if label=='Source' else 'teal'}) · {location}"
         self.offsets.set(text)
 
     def measure(self):
         if self.session is None:
             return
         try:
-            point = [float(v) for v in self.point.get().split()]
-            if len(point) != 3 or not np.isfinite(point).all():
-                raise ValueError("Enter three finite world XYZ coordinates in mm.")
+            point = self.entered_xyz()
             result = measure_surfaces(self.session, self.source.get(), point)
         except ValueError as error:
             self.result.set(str(error))

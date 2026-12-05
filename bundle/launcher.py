@@ -92,6 +92,15 @@ def demo(check):
                     native.center(1)
                     if native.slice_index.get() != target_k:
                         raise RuntimeError("Native target centering failed")
+                # Offset the pial entry 1 mm along its world-space normal.
+                entered = native.endpoints[0] + [0, -.6, .8]
+                native.point.set(" ".join(map(str, entered)))
+                native.preview.invoke()
+                if "1.000000 mm" not in native.proposal_text.get() or native.endpoints is not None:
+                    raise RuntimeError("Native projection preview failed")
+                native.accept.invoke()
+                if "8.000000 mm" not in native.result.get():
+                    raise RuntimeError("Accepted source projection failed")
                 native.plane.current(1)
                 native.change_plane()
                 root.update()

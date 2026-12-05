@@ -5,7 +5,7 @@ import json
 import numpy as np
 
 
-def measure(point, triangles, affine):
+def measure(point, triangles, affine, *, require_unique=False):
     """Return closest_point_mm, distance_mm and zero-based target triangle_index."""
     point, triangles, affine = (np.asarray(x, dtype=float) for x in
                                 (point, triangles, affine))
@@ -43,6 +43,13 @@ def measure(point, triangles, affine):
     squared = np.einsum("ijk,ijk->ij", candidates, candidates)
     squared[~inside, 0] = np.inf
     face, region = np.unravel_index(np.argmin(squared), squared.shape)
+    if require_unique:
+        regions = squared.argmin(axis=1)
+        distances = np.sqrt(squared[np.arange(len(regions)), regions])
+        tied = np.flatnonzero(distances <= distances[face] + 1e-7)
+        separation = candidates[tied, regions[tied]] - candidates[face, region]
+        if np.any(np.linalg.norm(separation, axis=1) > 1e-7):
+            raise ValueError("Ambiguous projection: multiple distinct nearest source points.")
     world_point = affine[:3, :3] @ point + affine[:3, 3]
     return dict(distance_mm=float(np.sqrt(squared[face, region])),
                 closest_point_mm=(world_point + candidates[face, region]).tolist(),

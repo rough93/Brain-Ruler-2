@@ -65,6 +65,10 @@ def load_surfaces(structural, scalp, pial):
     return load_surface_reference(structural, scalp, pial)[0]
 
 
+def propose_source(session, source, point):
+    return measure(point, session[0][source], np.eye(4), require_unique=True)
+
+
 def measure_surfaces(session, source, point):
     meshes, digest, code = session
     target = {"pial": "scalp", "scalp": "pial"}[source]

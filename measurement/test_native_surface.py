@@ -108,3 +108,40 @@ class NativeWindowTest(unittest.TestCase):
         np.testing.assert_allclose(distances, [8,-8])
         np.testing.assert_allclose(ijk, [[3,3,3],[3,3,3]])
         self.assertIn("Oblique", plane_names(affine)[0])
+
+    def test_disconnected_projection_and_shared_edge(self):
+        from native_surface import propose_source
+        tri = np.array([[0.,0,0],[4,0,0],[0,4,0]])
+        meshes = {"scalp": np.array([tri, tri+[0,0,4]])}
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            propose_source((meshes,None,None), "scalp", [1,1,2])
+        meshes["scalp"][1] = [[4,0,0],[4,4,0],[0,4,0]]
+        answer = propose_source((meshes,None,None), "scalp", [2,2,3])
+        np.testing.assert_allclose(answer["closest_point_mm"], [2,2,0])
+
+    def test_live_projection_requires_acceptance(self):
+        import tkinter as tk
+        from viewer import SurfaceWindow
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        view = SurfaceWindow(root)
+        view.example()
+        surface_point = view.endpoints[0].copy()
+        entered = " ".join(map(str,surface_point + [0,-.6,.8]))
+        view.point.set(entered)
+        view.preview.invoke()
+        self.assertEqual(view.point.get(), entered)
+        self.assertIsNone(view.endpoints)
+        self.assertIn("1.000000 mm", view.proposal_text.get())
+        view.source.set("pial")
+        self.assertTrue(view.accept.instate(["disabled"]))
+        view.source.set("scalp")
+        view.preview.invoke()
+        view.accept.invoke()
+        np.testing.assert_allclose(view.endpoints[0], surface_point)
+        self.assertIn("8.000000 mm", view.result.get())
+        self.assertIn("on plane · 0 mm", view.offsets.get())
+        self.assertNotIn("-0.000 mm", view.offsets.get())

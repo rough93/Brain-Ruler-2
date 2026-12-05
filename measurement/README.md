@@ -249,3 +249,12 @@ four cardinal landmarks on the 100 mm hemisphere. The superior projection
 shows each directed leg; the reported lengths follow the curved surface.
 Switching origins preserves the fixture's target XYZ. This mode uses only the
 built-in hemisphere and is unavailable for loaded MRI data.
+
+In the experimental native window, enter an approximate world XYZ and choose
+**Preview nearest source XYZ**. Review the entered and proposed coordinates
+and their separation in mm. **Use proposed XYZ** applies the full-precision
+point and measures to the opposing mesh. Changing the entry, source or
+loaded pair clears the proposal. Equally near, spatially distinct source
+points within the 1e-7 mm tie tolerance make the proposal unavailable.
+**Measure** continues to require a point on the source. On-plane status uses
+a 1e-6 mm display tolerance.
