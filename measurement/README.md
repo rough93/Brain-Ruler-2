@@ -258,3 +258,23 @@ loaded pair clears the proposal. Equally near, spatially distinct source
 points within the 1e-7 mm tie tolerance make the proposal unavailable.
 **Measure** continues to require a point on the source. On-plane status uses
 a 1e-6 mm display tolerance.
+
+### Convert a FreeSurfer surface offline
+
+From the source checkout, convert each surface separately. Supply the original MGH/MGZ reference from the reconstruction and a structural NIfTI from the same acquisition on the identical scanner grid. Confirm from the generating pipeline that the supplied vertices are in FreeSurfer surface (tkregister) RAS millimeters. This command accepts binary triangle files with a valid embedded volume-geometry footer. Other exports, including vertices already in scanner coordinates, need a separately verified conversion.
+
+```sh
+python -m measurement.convert_freesurfer --surface path/to/surface \
+  --role pial --orig path/to/orig.mgz --structural path/to/structural.nii.gz \
+  --output pial.npz > pial-receipt.json
+```
+
+Repeat with the outer scalp surface, `--role scalp`, and separate output and receipt names. Open the two NPZ files with the same structural NIfTI in the experimental native viewer. The role is your declaration of the mesh's anatomy. A hemisphere-only pial input limits the nearest-point search to that hemisphere. Keep the original reconstruction records for subject identity and surface type. Grid agreement alone cannot establish either.
+
+The converter checks the surface footer against the FreeSurfer reference and requires the target NIfTI to declare scanner-anatomical coordinates (code 1). Dimensions must match and the maximum corner displacement must be within 0.001 mm. Vertices are transformed by `orig.vox2ras @ inverse(orig.vox2ras_tkr)` and checked by the viewer's NPZ reader before writing a new output. The JSON receipt records the matrix and SHA-256 of all three inputs and the output. Conversion requires a destination filesystem supporting hard links. Qualification so far uses generated surfaces. [FreeSurfer coordinate systems, within-subject example 3](https://surfer.nmr.mgh.harvard.edu/fswiki/CoordinateSystems)
+
+#### MNE fsaverage 1.0 qualification record
+
+Metadata review only. The public release mirrors two archives. MNE identifies the subject files as FreeSurfer 6 fsaverage. Its root manifest lists the full-resolution surface candidates `fsaverage/surf/lh.pial` and `rh.pial`, and the scanner-reference candidate `fsaverage/mri/orig.mgz`. The separate BEM manifest lists `bem/outer_skin.surf`. [Release](https://github.com/mne-tools/mne-data/releases/tag/fsaverage-1.0) · [Fetcher documentation](https://mne.tools/stable/generated/mne.datasets.fetch_fsaverage.html) · [Subject manifest](https://github.com/mne-tools/mne-python/blob/main/mne/datasets/_fsaverage/root.txt) · [BEM manifest](https://github.com/mne-tools/mne-python/blob/main/mne/datasets/_fsaverage/bem.txt)
+
+The FreeSurfer downloading agreement covers data and conditions use on acceptance. This review found neither existing authorization under those terms nor separate data-specific permission covering this subject and the MNE BEM addition. The archives were therefore left unopened. The frame and geometry footer of the outer skin, its smoothing and closure, MRI alignment, and bidirectional endpoints remain unverified. BEM membership alone establishes no tape-navigation coverage. Revisit when documented permission covers both inputs. [FreeSurfer downloading agreement, Part B](https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense)
