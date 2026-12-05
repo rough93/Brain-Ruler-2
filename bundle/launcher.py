@@ -1,4 +1,6 @@
 """Launch the research viewer, with a generated demonstration on double-click."""
+import nibabel as nib
+import numpy as np
 import csv
 import json
 import hashlib
@@ -48,6 +50,59 @@ def check_montage(native, folder, capture=None):
     if (window.table.get_children() or window.records is not None or
             not window.export_button.instate(["disabled"]) or "frames differ" not in window.status.get()):
         raise RuntimeError("Mismatched montage left stale results")
+
+
+def check_freesurfer(native, folder, capture=None):
+    work = Path(folder, "synthetic-conversion")
+    work.mkdir()
+    data = np.zeros((10,12,14), np.uint8)
+    affine = np.array([[0,-3,0,30],[2,0,0,-7],[0,0,4,8],[0,0,0,1.]])
+    ref, orig = work/"ref.nii", work/"orig.mgz"
+    nifti = nib.Nifti1Image(data, affine)
+    nifti.set_sform(affine, 1)
+    nifti.header.set_xyzt_units("mm")
+    nib.save(nifti, ref)
+    nib.save(nib.MGHImage(data, affine), orig)
+    footer = dict(head=[2,0,20], valid="1", filename="orig.mgz", volume=data.shape,
+                  voxelsize=[2,3,4], xras=[0,1,0], yras=[-1,0,0], zras=[0,0,1], cras=[12,3,36])
+    surfaces = [work/"outer.tri", work/"inner.tri"]
+    def write_surface(path, k):
+        vertices = np.array([[6,4*k-28,12],[0,4*k-28,12],[6,4*k-28,3]])
+        nib.freesurfer.write_geometry(str(path), vertices, np.array([[0,1,2]]), volume_info=footer)
+    for path, k in zip(surfaces, (6, 4)):
+        write_surface(path, k)
+    def invoke():
+        with patch("tkinter.filedialog.askopenfilename", side_effect=[ref, orig, *surfaces]), patch(
+                "tkinter.filedialog.askdirectory", return_value=str(work)):
+            native.convert_button.invoke()
+    sentinel = work/"scalp.npz"
+    sentinel.write_bytes(b"existing output")
+    invoke()
+    output, = work.glob("brain-ruler-surfaces-*")
+    for role, source in zip(("scalp", "pial"), surfaces):
+        receipt = json.loads((output/(role+"-receipt.json")).read_text())
+        if (receipt["surface_sha256"] != hashlib.sha256(source.read_bytes()).hexdigest()
+                or receipt["output_sha256"] != native.mesh_hashes[role]):
+            raise RuntimeError("Conversion receipt mismatch")
+    native.source.set("scalp")
+    native.point.set("21 -1 32")
+    native.button.invoke()
+    np.testing.assert_allclose(native.endpoints, [[21,-1,32],[21,-1,24]])
+    if native.export_row["euclidean_distance_mm"] != 8:
+        raise RuntimeError("Converted measurement failed")
+    if capture:
+        capture(native.root)
+    footer["cras"] = [11,3,36]
+    write_surface(surfaces[1], 4)
+    session = native.session
+    with patch("tkinter.messagebox.showerror") as rejected:
+        invoke()
+        rejected.assert_called_once()
+        if "footer scanner grid" not in rejected.call_args.args[1]:
+            raise RuntimeError("Wrong mismatch diagnostic")
+    if (native.session is not session or native.export_row is not None or
+            list(work.glob("brain-ruler-surfaces-*")) != [output] or sentinel.read_bytes() != b"existing output"):
+        raise RuntimeError("Unsafe conversion failure or output collision")
 
 
 def demo(check):
@@ -173,6 +228,12 @@ def demo(check):
                     root.update()
                     subprocess.run(["import", "-window", str(window.root.winfo_id()),
                                     "synthetic-montage-demo.png"], env=env, check=True, timeout=15)
+                def capture_conversion(window):
+                    window.lift()
+                    root.update()
+                    subprocess.run(["import", "-window", str(window.winfo_id()), "converted-surfaces.png"],
+                                   env=env, check=True, timeout=15)
+                check_freesurfer(native, folder, capture_conversion if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1" else None)
             else:
                 root.mainloop()
         finally:
