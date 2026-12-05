@@ -52,7 +52,13 @@ jobs:
       - name: Check Tk binding
         run: python -c "import tkinter; print('Tk', tkinter.TkVersion)"
       - name: Run synthetic tests including analytic CLI queries in both directions
-        run: python -m unittest discover -s measurement -v
+        env:
+          BR2_REQUIRE_CLICK_TEST: '1'
+        shell: bash
+        run: |
+          display=()
+          if [[ "$RUNNER_OS" == "Linux" ]]; then display=(xvfb-run -a); fi
+          "${display[@]}" python -m unittest discover -s measurement -v
       - name: Run registered montage and synthetic mesh recipe regressions
         run: python -m unittest examples.test_registered_montage examples.test_scatterbrains -v
       - name: Build native preview folder

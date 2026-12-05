@@ -184,12 +184,15 @@ class NativeWindowTest(unittest.TestCase):
         self.assertNotIn("-0.000 mm", view.offsets.get())
 
     def test_live_click_previews_selected_mesh(self):
+        import os
         import tkinter as tk
         from viewer import SurfaceWindow
 
         try:
             root = tk.Tk()
         except tk.TclError as error:
+            if os.getenv("BR2_REQUIRE_CLICK_TEST") == "1":
+                raise
             self.skipTest(str(error))
         self.addCleanup(root.destroy)
         view = SurfaceWindow(root)

@@ -92,12 +92,16 @@ def demo(check):
                     native.center(1)
                     if native.slice_index.get() != target_k:
                         raise RuntimeError("Native target centering failed")
-                # Offset the pial entry 1 mm along its world-space normal.
-                entered = native.endpoints[0] + [0, -.6, .8]
-                native.point.set(" ".join(map(str, entered)))
-                native.preview.invoke()
-                if "1.000000 mm" not in native.proposal_text.get() or native.endpoints is not None:
-                    raise RuntimeError("Native projection preview failed")
+                # Click the central slice one 4 mm voxel above the selected pial plane.
+                native.slice_index.set(9)
+                native.render()
+                root.update()
+                native.canvas.event_generate("<Button-1>", x=160, y=120)
+                if ("Proposed pial" not in native.proposal_text.get()
+                        or "4.000000 mm" not in native.proposal_text.get()
+                        or native.endpoints is not None or native.export_row is not None
+                        or not native.export_button.instate(["disabled"])):
+                    raise RuntimeError("Native slice click did not clear and preview the pial projection")
                 native.accept.invoke()
                 if "8.000000 mm" not in native.result.get():
                     raise RuntimeError("Accepted source projection failed")
@@ -107,7 +111,7 @@ def demo(check):
                 with output.open(newline="") as stream:
                     row, = csv.DictReader(stream)
                 if (abs(float(row["euclidean_distance_mm"]) - 8) > 1e-6
-                        or abs(float(row["projection_displacement_mm"]) - 1) > 1e-6
+                        or abs(float(row["projection_displacement_mm"]) - 4) > 1e-6
                         or row["source_selection"] != "accepted projection" or row["source_role"] != "pial"):
                     raise RuntimeError("Native projection CSV check failed")
                 native.plane.current(1)
