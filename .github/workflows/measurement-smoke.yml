@@ -60,7 +60,7 @@ jobs:
           if [[ "$RUNNER_OS" == "Linux" ]]; then display=(xvfb-run -a); fi
           "${display[@]}" python -m unittest discover -s measurement -v
       - name: Run registered montage and synthetic mesh recipe regressions
-        run: python -m unittest examples.test_registered_montage examples.test_scatterbrains -v
+        run: python -m unittest examples.test_upper_section examples.test_registered_montage examples.test_scatterbrains -v
       - name: Build native preview folder
         shell: bash
         run: |
