@@ -320,6 +320,9 @@ class SurfaceWindow:
         self.montage_button.state(["disabled"])
         self.example_button = ttk.Button(panel, text="Open synthetic 8 mm example", command=self.example)
         self.example_button.pack(anchor="w")
+        self.off_slice_button = ttk.Button(panel, text="Open synthetic off-slice example (10 mm)",
+                                          command=lambda: self.example(off_slice=True))
+        self.off_slice_button.pack(anchor="w")
         ttk.Label(panel, textvariable=self.files, justify="left").pack(anchor="w")
         ttk.Label(panel, text="Source surface").pack(anchor="w", pady=(8, 0))
         ttk.Combobox(panel, textvariable=self.source, values=("scalp", "pial"),
@@ -453,10 +456,22 @@ class SurfaceWindow:
         self.preview.state(["!disabled"])
         return True
 
-    def example(self, *, montage=False):
+    def example(self, *, montage=False, off_slice=False):
         with TemporaryDirectory() as folder:
             ref = Path(folder) / "reference.nii"
             affine = np.array([[2,0,0,10], [0,2.4,-2.4,-5], [0,1.8,3.2,3], [0,0,0,1.]])
+            if off_slice:
+                affine = np.diag([1., 1., 2., 1.])
+                affine[:3, 3] = [-15, -14, -18]
+                # Every base vertex satisfies 0.6*x + 0.8*z = 0.
+                base = np.array([[-4.,-5,3], [4,-5,-3], [0,8,0]])
+                patches = (base, base + [6, 0, 8])
+                source = [0, 0, 0]
+                label = "Synthetic example · Off-slice parallel patches (10 mm)"
+            else:
+                patches = [nib.affines.apply_affine(affine, [[8,7,k],[23,7,k],[14,22,k]]) for k in (10,8)]
+                source = nib.affines.apply_affine(affine, [15,14,10])
+                label = "Synthetic example · Parallel triangles (8 mm)"
             i,j,k = np.indices((31,29,19))
             intensity = 100*np.exp(-((i-15)**2/90+(j-14)**2/80+(k-9)**2/32))
             image = nib.Nifti1Image(intensity.astype("uint8"), affine)
@@ -464,15 +479,14 @@ class SurfaceWindow:
             nib.save(image, ref)
             digest = hashlib.sha256(ref.read_bytes()).hexdigest()
             paths = [ref]
-            for role, depth in (("scalp",10), ("pial",8)):
-                vertices = nib.affines.apply_affine(affine, [[8,7,depth],[23,7,depth],[14,22,depth]])
+            for role, vertices in zip(("scalp", "pial"), patches):
                 path = Path(folder) / (role + ".npz")
                 np.savez(path, vertices=vertices, faces=[[0,1,2]], role=role, space="NIfTI-RAS+-mm",
                          reference_sha256=digest, xform_code=2)
                 paths.append(path)
-            if self.load(paths, "Synthetic example · Parallel triangles (8 mm)"):
+            if self.load(paths, label):
                 self.source.set("scalp")
-                self.point.set(" ".join(map(str, nib.affines.apply_affine(affine, [15,14,10]))))
+                self.point.set(" ".join(map(str, source)))
                 self.measure()
                 if montage:
                     path = Path(folder, "synthetic-montage.json")
@@ -582,9 +596,12 @@ class SurfaceWindow:
             text += " · skew not displayed"
         if self.endpoints is not None:
             positions, offsets = project_world(self.endpoints, self.inverse, axis, index)
-            for pos, delta, label, color, r in zip(positions, offsets, ("Source","Target"),
+            pixels = np.column_stack((left+(positions[:,u]+.5)*w/nu, top+(positions[:,v]+.5)*h/nv))
+            self.canvas.create_line(*pixels.ravel(), fill="#fff3ab", width=2, dash=(4,3), tags="projection")
+            displacement = self.affine[:3,:3] @ (positions[1] - positions[0])
+            text += f"\nDashed line: in-plane projection {np.linalg.norm(displacement):.3f} mm"
+            for (x,y), delta, label, color, r in zip(pixels, offsets, ("Source","Target"),
                                                    ("#ffae58","#69e2d0"), (7,4)):
-                x,y = left+(pos[u]+.5)*w/nu, top+(pos[v]+.5)*h/nv
                 self.canvas.create_oval(x-r,y-r,x+r,y+r,outline=color,width=2,
                                         fill=color if abs(delta)<1e-6 else "", tags="endpoint")
                 if abs(delta) < 1e-6:

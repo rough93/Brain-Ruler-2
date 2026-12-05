@@ -234,6 +234,23 @@ def demo(check):
                     subprocess.run(["import", "-window", str(window.winfo_id()), "converted-surfaces.png"],
                                    env=env, check=True, timeout=15)
                 check_freesurfer(native, folder, capture_conversion if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1" else None)
+                native.off_slice_button.invoke()
+                root.update()
+                np.testing.assert_allclose(native.endpoints, [[0,0,0],[6,0,8]], atol=1e-8)
+                if (abs(native.export_row["euclidean_distance_mm"]-10) > 1e-8
+                        or "in-plane projection 6.000 mm" not in native.offsets.get()
+                        or "+8.000 mm from plane" not in native.offsets.get()
+                        or len(native.canvas.find_withtag("projection")) != 1):
+                    raise RuntimeError("Axial projection did not match the analytic 6-8-10 example")
+                native.center(1)
+                if "-8.000 mm from plane" not in native.offsets.get() or native.slice_index.get() != 13:
+                    raise RuntimeError("Off-slice target centering failed")
+                native.center(0)
+                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
+                    native.root.lift()
+                    root.update()
+                    subprocess.run(["import", "-window", str(native.root.winfo_id()), "off-slice-example.png"],
+                                   env=env, check=True, timeout=15)
             else:
                 root.mainloop()
         finally:
