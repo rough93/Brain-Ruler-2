@@ -49,7 +49,7 @@ def measure(point, triangles, affine, *, require_unique=False):
         tied = np.flatnonzero(distances <= distances[face] + 1e-7)
         separation = candidates[tied, regions[tied]] - candidates[face, region]
         if np.any(np.linalg.norm(separation, axis=1) > 1e-7):
-            raise ValueError("Ambiguous projection: multiple distinct nearest source points.")
+            raise ValueError("Ambiguous projection: multiple distinct nearest surface points.")
     world_point = affine[:3, :3] @ point + affine[:3, 3]
     return dict(distance_mm=float(np.sqrt(squared[face, region])),
                 closest_point_mm=(world_point + candidates[face, region]).tolist(),

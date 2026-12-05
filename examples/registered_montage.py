@@ -2,6 +2,7 @@
 import argparse
 import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 import sys
@@ -12,13 +13,33 @@ from measurement.native_surface import INPUT_ERRORS, load_surfaces, measure_surf
 
 
 def vector(value, name):
+    if not isinstance(value, list) or any(type(n) not in (int, float) for n in value):
+        raise ValueError(f"{name} requires three finite numbers")
     array = np.asarray(value)
     if array.shape != (3,) or array.dtype.kind not in "ifu" or not np.isfinite(array).all():
         raise ValueError(f"{name} requires three finite numbers")
     return array.astype(float)
 
 
-def batch(session, document, montage_digest):
+def csv_text(value):
+    # Encode punctuation-, whitespace- or control-led text as an explicitly
+    # textual cell. Numeric geometry columns bypass this function.
+    encoded = json.dumps(value, ensure_ascii=True)[1:-1]
+    if encoded and not encoded[0].isalnum():
+        return "'" + encoded
+    return encoded
+
+
+def unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON field")
+        result[key] = value
+    return result
+
+
+def batch(session, document, montage_digest, source_digest, target_digest):
     _, digest, code = session
     if (document["space"] != "NIfTI-RAS+-mm" or document["reference_sha256"] != digest
             or type(document["xform_code"]) is not int or document["xform_code"] != code):
@@ -44,10 +65,13 @@ def batch(session, document, montage_digest):
         labels.add(label.strip().casefold())
         side = electrode.get("side")
         uncertainty = electrode.get("position_uncertainty_mm")
-        row = dict(label=label, side=side, position_uncertainty_mm=uncertainty,
+        bounded = type(uncertainty) in (int, float) and 0 <= uncertainty <= sys.float_info.max
+        row = dict(label=csv_text(label), side=csv_text(side) if isinstance(side, str) else "",
+                   position_uncertainty_mm=uncertainty if bounded else "",
+                   source_mesh_sha256=source_digest, target_mesh_sha256=target_digest,
                    source_role="scalp electrode", target_role="declared pial mesh",
                    world_frame=document["space"], reference_sha256=digest, xform_code=code,
-                   montage_sha256=montage_digest, registration_provenance=provenance)
+                   montage_sha256=montage_digest, registration_provenance=csv_text(provenance))
         for prefix in ("electrode", "endpoint"):
             row.update({f"{prefix}_{axis}_mm": "" for axis in "xyz"})
         row.update(distance_mm="", valid=False, reason="")
@@ -62,7 +86,7 @@ def batch(session, document, montage_digest):
         points.add(tuple(xyz))
         row.update(zip(("electrode_x_mm", "electrode_y_mm", "electrode_z_mm"), xyz))
         try:
-            if type(uncertainty) not in (int, float) or not np.isfinite(uncertainty) or uncertainty < 0:
+            if not bounded:
                 raise ValueError("missing or invalid position uncertainty")
             offset = (xyz-origin) @ right
             if side not in ("left", "right", "midline"):
@@ -71,7 +95,7 @@ def batch(session, document, montage_digest):
                     (side == "right" and offset <= uncertainty) or
                     (side == "midline" and abs(offset) > uncertainty + 1e-8)):
                 raise ValueError("declared side inconsistent or unresolved within uncertainty")
-            result = measure_surfaces(session, "scalp", xyz)
+            result = measure_surfaces(session, "scalp", xyz, require_unique_target=True)
             row.update(zip(("endpoint_x_mm", "endpoint_y_mm", "endpoint_z_mm"), result["closest_point_mm"]))
             row.update(distance_mm=result["distance_mm"], valid=True)
         except ValueError as error:
@@ -86,12 +110,16 @@ def main():
         parser.add_argument("--" + name, required=True, type=Path)
     args = parser.parse_args()
     try:
-        session = load_surfaces(args.structural, args.scalp, args.pial)
+        # Hash the exact NPZ bytes that the session decodes.
+        scalp, pial = args.scalp.read_bytes(), args.pial.read_bytes()
+        session = load_surfaces(args.structural, io.BytesIO(scalp), io.BytesIO(pial))
         raw = args.montage.read_bytes()
-        records = batch(session, json.loads(raw), hashlib.sha256(raw).hexdigest())
+        records = batch(session, json.loads(raw, object_pairs_hook=unique_keys),
+                        hashlib.sha256(raw).hexdigest(), hashlib.sha256(scalp).hexdigest(),
+                        hashlib.sha256(pial).hexdigest())
     except INPUT_ERRORS as error:
         parser.error(str(error))
-    writer = csv.DictWriter(sys.stdout, fieldnames=records[0], lineterminator="\n")
+    writer = csv.DictWriter(sys.stdout, fieldnames=records[0], lineterminator="\n", quoting=csv.QUOTE_ALL)
     writer.writeheader()
     writer.writerows(records)
     return int(any(not r["valid"] for r in records))

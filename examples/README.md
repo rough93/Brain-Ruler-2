@@ -178,8 +178,13 @@ Exit 0 means all rows passed. Exit 1 produces a mixed-validity CSV, with a
 reason and empty endpoint/distance for each failed row. Missing or invalid XYZ
 leaves the source columns empty; finite off-surface coordinates are preserved.
 The core checks the supplied source against the scalp triangles within 1e-6 mm
-and computes the Euclidean distance to the nearest pial triangle. Equal-distance
-target ties use the existing core's deterministic face order. Exit 2 indicates
+and computes the Euclidean distance to the nearest pial triangle. Spatially distinct target endpoints tied within 1e-7 mm produce a failed row.
+Shared points on adjacent faces remain eligible. The CSV includes SHA-256 of
+both original NPZ files, the structural file and the input montage. Text
+columns for labels, side and provenance escape control characters, quotes,
+backslashes and non-ASCII characters as JSON string content. A leading
+apostrophe protects encoded values starting with punctuation or whitespace.
+Numeric coordinates remain numeric. Duplicate JSON keys are batch errors. Exit 2 indicates
 a batch error (including mismatched frame, missing registration provenance,
 duplicate label after trimming/case folding, or identical supplied points);
 no CSV records are emitted.

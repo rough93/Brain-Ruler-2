@@ -66,3 +66,33 @@ class RegisteredMontage(unittest.TestCase):
                 failed = run()
                 self.assertEqual((failed.returncode,failed.stdout), (2,""))
                 electrodes.pop()
+
+            doc["registration_provenance"] = "\t=example, quoted"
+            electrodes[:] = [electrode("=A", -2, 12, "left"), electrode("@B", 2, 12, "\r+unknown")]
+            result = run()
+            self.assertEqual(result.returncode, 1)
+            first, second = csv.DictReader(io.StringIO(result.stdout))
+            self.assertEqual(first["registration_provenance"], r"'\t=example, quoted")
+            self.assertEqual(first["label"], "'=A")
+            self.assertEqual(second["label"], "'@B")
+            self.assertEqual(second["side"], r"'\r+unknown")
+            self.assertEqual(float(first["electrode_x_mm"]), -2)
+            for field, filename in (("source_mesh_sha256","scalp.npz"), ("target_mesh_sha256","pial.npz"),
+                                    ("montage_sha256","montage.json"), ("reference_sha256","ref.nii")):
+                self.assertEqual(first[field], hashlib.sha256((root/filename).read_bytes()).hexdigest())
+            # Two equidistant parallel triangles; neither endpoint is privileged.
+            vertices = [[x,y,z] for z in (6,18) for x,y in ((-4,2),(4,2),(0,16))]
+            np.savez(root/"pial.npz", **frame, role="pial", vertices=vertices, faces=[[0,1,2],[3,4,5]])
+            result = run()
+            self.assertEqual(result.returncode, 1)
+            tied = next(csv.DictReader(io.StringIO(result.stdout)))
+            self.assertIn("Ambiguous", tied["reason"])
+            self.assertEqual((tied["valid"], tied["distance_mm"], tied["endpoint_x_mm"]), ("False","",""))
+            # Coincident triangles resolve to the same spatial endpoint.
+            np.savez(root/"pial.npz", **frame, role="pial", vertices=vertices, faces=[[0,1,2],[2,1,0]])
+            electrodes.pop()
+            self.assertEqual(run().returncode, 0)
+            path.write_text('{"space":1,"space":2}')
+            malformed = subprocess.run(cmd, text=True, capture_output=True)
+            self.assertEqual((malformed.returncode,malformed.stdout),(2,""))
+            self.assertIn("duplicate JSON field", malformed.stderr)
