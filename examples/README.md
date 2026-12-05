@@ -119,3 +119,5 @@ directions measured 4 mm, with endpoint discrepancies below 1e-12 mm. A
 cropped fixture failed before measurement. Two probes check numerical agreement
 on the supplied segmentation. Anatomical coverage needs visual review, and a
 whole-brain boundary supplies no pial reference. Four-origin routes remain gated.
+
+See the [SimNIBS v4.1 Ernie qualification record](simnibs-v4.1.md) for a reproducible real-data import and two independent boundary probes.
