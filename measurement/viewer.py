@@ -266,6 +266,8 @@ class SurfaceWindow:
         self.slider.pack(fill="x")
         self.canvas = tk.Canvas(panel, width=320, height=240, bg="#18212a", highlightthickness=0)
         self.canvas.pack()
+        self.canvas.bind("<Button-1>", self.preview_slice_click)
+        ttk.Label(panel, text="Click the slice to preview a projection onto the selected surface.").pack()
         ttk.Label(panel, textvariable=self.offsets, justify="left").pack()
         entry.bind("<Return>", lambda _: self.measure())
         for variable in (self.point, self.source):
@@ -335,6 +337,24 @@ class SurfaceWindow:
             raise ValueError("Enter three finite world XYZ coordinates in mm.")
         return point
 
+    def preview_slice_click(self, event):
+        if self.session is None:
+            return
+        left, top, w, h, u, v, axis, index = self.displayed_slice
+        x, y = event.x - left, event.y - top
+        if not (0 <= x < w and 0 <= y < h):
+            self.point.set("")
+            self.proposal_text.set("Click inside the structural image.")
+            return
+        # Invert the displayed pixel-center map without rounding to a voxel center.
+        voxel = np.empty(3)
+        voxel[u] = (x + .5) * self.background.shape[u] / w - .5
+        voxel[v] = (y + .5) * self.background.shape[v] / h - .5
+        voxel[axis] = index
+        world = nib.affines.apply_affine(self.affine, voxel)
+        self.point.set(" ".join(map(str, world)))
+        self.preview_projection()
+
     def preview_projection(self):
         self.clear_result()
         try:
@@ -402,6 +422,7 @@ class SurfaceWindow:
         nu, nv = plane.shape
         (left, top, w, h), skew = slice_viewport(
             self.affine, (u, v), plane.shape, (320, 240), square_if_skew=True)
+        self.displayed_slice = left, top, w, h, u, v, axis, index
         xs = ((np.arange(w)+.5)*nu/w).astype(int)
         ys = ((np.arange(h)+.5)*nv/h).astype(int)
         pixels = plane[xs[None,:],ys[:,None]]

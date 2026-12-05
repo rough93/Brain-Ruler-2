@@ -182,3 +182,45 @@ class NativeWindowTest(unittest.TestCase):
         self.assertIn("8.000000 mm", view.result.get())
         self.assertIn("on plane · 0 mm", view.offsets.get())
         self.assertNotIn("-0.000 mm", view.offsets.get())
+
+    def test_live_click_previews_selected_mesh(self):
+        import os
+        import tkinter as tk
+        from viewer import SurfaceWindow
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            if os.getenv("BR2_REQUIRE_CLICK_TEST") == "1":
+                raise
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        view = SurfaceWindow(root)
+        view.example()
+        root.update()
+        for axis, role in enumerate(("scalp", "pial", "scalp")):
+            view.source.set(role)
+            view.plane.current(axis)
+            view.change_plane()
+            view.slice_index.set((15, 14, 9)[axis])
+            view.render()
+            x, y = 164, 123
+            view.canvas.event_generate("<Button-1>", x=x, y=y)
+            left, top = view.canvas.coords(view.canvas.find_all()[0])
+            w, h = view.image.width(), view.image.height()
+            u, v = [i for i in range(3) if i != axis]
+            expected = np.empty(3)
+            expected[axis] = (15, 14, 9)[axis]
+            expected[u] = (x-left+.5)*view.background.shape[u]/w-.5
+            expected[v] = (y-top+.5)*view.background.shape[v]/h-.5
+            np.testing.assert_allclose(view.entered_xyz(), view.affine[:3,:3] @ expected + view.affine[:3,3])
+            self.assertIn(f"Proposed {role}", view.proposal_text.get())
+            self.assertIsNone(view.export_row)
+            self.assertIsNone(view.endpoints)
+            view.accept.invoke()
+            self.assertAlmostEqual(view.export_row["euclidean_distance_mm"], 8)
+            self.assertEqual(view.export_row["source_role"], role)
+            self.assertEqual(view.export_row["source_selection"], "accepted projection")
+        view.canvas.event_generate("<Button-1>", x=0, y=0)
+        self.assertIsNone(view.export_row)
+        self.assertTrue(view.accept.instate(["disabled"]))
