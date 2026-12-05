@@ -1,5 +1,6 @@
 """Research viewer for aligned NIfTI mask geometry."""
 import argparse
+import hashlib
 import csv
 import json
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -15,10 +16,12 @@ from scipy.ndimage import binary_erosion
 
 if __package__:
     from .volume_examples import NAMES, HEAD_POINTS, write_example
+    from .native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
     from volume_examples import NAMES, HEAD_POINTS, write_example
+    from native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
     from arc_demo import ArcDemo
     from nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 
@@ -95,13 +98,17 @@ def load_background(path, shape, reference, frame_code):
     axes = reference[:3, :3] / np.linalg.norm(reference[:3, :3], axis=0)
     if not np.allclose(axes.T @ axes, np.eye(3), atol=1e-6):
         raise ValueError("structural view requires orthogonal voxel axes")
+    return grayscale(data)
+
+
+def grayscale(data):
     if data.dtype.kind not in "buif" or not np.isfinite(data).all():
         raise ValueError("structural volume must contain finite real intensities")
     low, high = np.percentile(data, [1, 99])
     if low == high:
         low, high = float(data.min()), float(data.max())
     if low == high:
-        return np.zeros(shape, dtype=np.uint8)
+        return np.zeros(data.shape, dtype=np.uint8)
     return (255 * np.clip((data.astype(float) - low) / (high - low), 0, 1)).astype(np.uint8)
 
 
@@ -153,6 +160,229 @@ def measurement_row(result, world, affines):
     return row
 
 
+def project_world(points, inverse, axis, index):
+    """Orthogonally project in world mm; positive distance means increasing slice index."""
+    gradient = inverse[axis, :3]
+    magnitude = np.linalg.norm(gradient)
+    voxel = nib.affines.apply_affine(inverse, points)
+    offsets = (voxel[:, axis] - index) / magnitude
+    projected = points - offsets[:, None] * (gradient / magnitude)
+    return nib.affines.apply_affine(inverse, projected), offsets
+
+
+class SurfaceWindow:
+    def __init__(self, root):
+        self.root = root
+        root.title("Experimental · Native surface measurement")
+        panel = ttk.Frame(root, padding=12)
+        panel.pack()
+        self.session = None
+        self.endpoints = None
+        self.slice_index = tk.IntVar(root)
+        self.offsets = tk.StringVar(root)
+        self.files = tk.StringVar(root, "Select a structural reference and two native meshes.")
+        self.source = tk.StringVar(root, "scalp")
+        self.point = tk.StringVar(root)
+        self.result = tk.StringVar(root)
+        ttk.Button(panel, text="Open reference and meshes…", command=self.open).pack(anchor="w")
+        self.example_button = ttk.Button(panel, text="Open synthetic 8 mm example", command=self.example)
+        self.example_button.pack(anchor="w")
+        ttk.Label(panel, textvariable=self.files, justify="left").pack(anchor="w")
+        ttk.Label(panel, text="Source surface").pack(anchor="w", pady=(8, 0))
+        ttk.Combobox(panel, textvariable=self.source, values=("scalp", "pial"),
+                     state="readonly").pack(anchor="w")
+        ttk.Label(panel, text="Source XYZ on mesh · NIfTI RAS+ world mm").pack(anchor="w", pady=(8, 0))
+        entry = ttk.Entry(panel, textvariable=self.point, width=42)
+        entry.pack(anchor="w")
+        actions = ttk.Frame(panel)
+        actions.pack(anchor="w")
+        self.preview = ttk.Button(actions, text="Preview nearest source XYZ", command=self.preview_projection)
+        self.preview.pack(side="left")
+        self.preview.state(["disabled"])
+        self.accept = ttk.Button(actions, text="Use proposed XYZ", command=self.accept_projection)
+        self.accept.pack(side="left")
+        self.accept.state(["disabled"])
+        self.proposal = None
+        self.proposal_text = tk.StringVar(root)
+        ttk.Label(panel, textvariable=self.proposal_text, justify="left").pack(anchor="w")
+        self.button = ttk.Button(panel, text="Measure", command=self.measure)
+        self.button.pack(anchor="w", pady=5)
+        self.button.state(["disabled"])
+        ttk.Label(panel, textvariable=self.result, justify="left").pack(anchor="w")
+        controls = ttk.Frame(panel)
+        controls.pack()
+        self.plane = ttk.Combobox(controls, state="readonly", width=18)
+        self.plane.pack(side="left")
+        self.plane.bind("<<ComboboxSelected>>", lambda _: self.change_plane())
+        for i, name in enumerate(("source", "target")):
+            ttk.Button(controls, text=f"Center {name}", command=lambda n=i: self.center(n)).pack(side="left")
+        self.slider = tk.Scale(panel, from_=0, to=0, orient="horizontal", variable=self.slice_index,
+                               command=lambda _: self.render())
+        self.slider.pack(fill="x")
+        self.canvas = tk.Canvas(panel, width=320, height=240, bg="#18212a", highlightthickness=0)
+        self.canvas.pack()
+        ttk.Label(panel, textvariable=self.offsets, justify="left").pack()
+        entry.bind("<Return>", lambda _: self.measure())
+        for variable in (self.point, self.source):
+            variable.trace_add("write", self.clear_result)
+
+    def open(self):
+        paths = []
+        for role, pattern in (("Structural reference", ("*.nii", "*.nii.gz")),
+                              ("Outer scalp", "*.npz"), ("Pial", "*.npz")):
+            path = filedialog.askopenfilename(parent=self.root, title=role,
+                                              filetypes=[(role, pattern)])
+            if not path:
+                return
+            paths.append(path)
+        labels = ("Reference", "Scalp", "Pial")
+        self.load(paths, "\n".join(f"{role}: {Path(path).name}" for role, path in zip(labels, paths)))
+
+    def load(self, paths, label):
+        try:
+            session, volume, affine = load_surface_reference(*paths)
+            background = grayscale(volume)
+        except INPUT_ERRORS as error:
+            messagebox.showerror("Surface selection rejected", str(error), parent=self.root)
+            return False
+        self.session, self.background = session, background
+        self.inverse = np.linalg.inv(affine)
+        self.plane.configure(values=plane_names(affine))
+        self.plane.current(2)
+        self.point.set("")
+        self.change_plane()
+        self.files.set(label)
+        self.button.state(["!disabled"])
+        self.preview.state(["!disabled"])
+        return True
+
+    def example(self):
+        with TemporaryDirectory() as folder:
+            ref = Path(folder) / "reference.nii"
+            affine = np.array([[2,0,0,10], [0,2.4,-2.4,-5], [0,1.8,3.2,3], [0,0,0,1.]])
+            i,j,k = np.indices((31,29,19))
+            intensity = 100*np.exp(-((i-15)**2/90+(j-14)**2/80+(k-9)**2/32))
+            image = nib.Nifti1Image(intensity.astype("uint8"), affine)
+            image.header.set_xyzt_units("mm")
+            nib.save(image, ref)
+            digest = hashlib.sha256(ref.read_bytes()).hexdigest()
+            paths = [ref]
+            for role, depth in (("scalp",10), ("pial",8)):
+                vertices = nib.affines.apply_affine(affine, [[8,7,depth],[23,7,depth],[14,22,depth]])
+                path = Path(folder) / (role + ".npz")
+                np.savez(path, vertices=vertices, faces=[[0,1,2]], role=role, space="NIfTI-RAS+-mm",
+                         reference_sha256=digest, xform_code=2)
+                paths.append(path)
+            if self.load(paths, "Synthetic example · Parallel triangles (8 mm)"):
+                self.source.set("scalp")
+                self.point.set(" ".join(map(str, nib.affines.apply_affine(affine, [15,14,10]))))
+                self.measure()
+
+    def entered_xyz(self):
+        point = [float(v) for v in self.point.get().split()]
+        if len(point) != 3 or not np.isfinite(point).all():
+            raise ValueError("Enter three finite world XYZ coordinates in mm.")
+        return point
+
+    def preview_projection(self):
+        self.clear_result()
+        try:
+            entered = self.entered_xyz()
+            result = propose_source(self.session, self.source.get(), entered)
+        except ValueError as error:
+            self.proposal_text.set(str(error))
+            return
+        self.proposal = result["closest_point_mm"]
+        def xyz(values):
+            return ", ".join(f"{v:.8f}" for v in values)
+        self.proposal_text.set(f"Entered XYZ (mm)   {xyz(entered)}\n"
+                               f"Proposed {self.source.get()} XYZ (mm)   {xyz(self.proposal)}\n"
+                               f"Displacement   {result['distance_mm']:.6f} mm")
+        self.accept.state(["!disabled"])
+
+    def accept_projection(self):
+        if self.proposal is None:
+            return
+        receipt = self.proposal_text.get()
+        self.point.set(" ".join(map(str, self.proposal)))
+        self.proposal_text.set("Applied projection\n" + receipt)
+        self.measure()
+
+    def clear_result(self, *_):
+        self.proposal = None
+        self.proposal_text.set("")
+        self.accept.state(["disabled"])
+        self.result.set("")
+        self.endpoints = None
+        self.render()
+
+    def change_plane(self):
+        if self.session is None:
+            return
+        axis = self.plane.current()
+        self.slider.configure(to=self.background.shape[axis]-1)
+        self.slice_index.set(self.background.shape[axis]//2)
+        if self.endpoints is None:
+            self.render()
+        else:
+            self.center(0)
+
+    def center(self, which):
+        if self.endpoints is not None:
+            axis = self.plane.current()
+            ijk = nib.affines.apply_affine(self.inverse, self.endpoints[which])
+            self.slice_index.set(int(np.clip(np.floor(ijk[axis]+.5), 0, self.background.shape[axis]-1)))
+            self.render()
+
+    def render(self):
+        self.canvas.delete("all")
+        self.offsets.set("")
+        if self.session is None:
+            return
+        u, v, axis = PLANES[self.plane.current()]
+        index = int(np.clip(self.slice_index.get(), 0, self.background.shape[axis]-1))
+        plane = self.background.transpose(u,v,axis)[:,:,index]
+        nu, nv = plane.shape
+        scale = min(320/nu, 240/nv)
+        w,h = max(1,round(scale*nu)), max(1,round(scale*nv))
+        left,top = (320-w)//2,(240-h)//2
+        xs = ((np.arange(w)+.5)*nu/w).astype(int)
+        ys = ((np.arange(h)+.5)*nv/h).astype(int)
+        pixels = plane[xs[None,:],ys[:,None]]
+        self.image = tk.PhotoImage(data=f"P5\n{w} {h}\n255\n".encode()+pixels.tobytes(), format="PPM")
+        self.canvas.create_image(left,top,anchor="nw",image=self.image)
+        text = f"Voxel grid · +{'ijk'[u]} right, +{'ijk'[v]} down · {'ijk'[axis]} = {index}"
+        if self.endpoints is not None:
+            positions, offsets = project_world(self.endpoints, self.inverse, axis, index)
+            for pos, delta, label, color, r in zip(positions, offsets, ("Source","Target"),
+                                                   ("#ffae58","#69e2d0"), (7,4)):
+                x,y = left+(pos[u]+.5)*w/nu, top+(pos[v]+.5)*h/nv
+                self.canvas.create_oval(x-r,y-r,x+r,y+r,outline=color,width=2,
+                                        fill=color if abs(delta)<1e-6 else "", tags="endpoint")
+                if abs(delta) < 1e-6:
+                    location = "on plane · 0 mm"
+                else:
+                    location = f"projected · {delta:+.3f} mm from plane" if abs(delta) >= .0005 else f"projected · {delta:+.2e} mm from plane"
+                text += f"\n{label} ({'orange' if label=='Source' else 'teal'}) · {location}"
+        self.offsets.set(text)
+
+    def measure(self):
+        if self.session is None:
+            return
+        try:
+            point = self.entered_xyz()
+            result = measure_surfaces(self.session, self.source.get(), point)
+        except ValueError as error:
+            self.result.set(str(error))
+            return
+        lines = [f"3D distance {result['distance_mm']:.6f} mm"]
+        for role, xyz in ((result["source"], point), (result["target"], result["closest_point_mm"])):
+            lines.append(f"{role.title()} XYZ (mm)   " + ", ".join(f"{v:.6f}" for v in xyz))
+        self.result.set("\n".join(lines))
+        self.endpoints = np.array([point, result["closest_point_mm"]])
+        self.center(0)
+
+
 class Viewer:
     def __init__(self, root, pair, source, point, background=None, paths=None, example=None):
         self.root = root
@@ -169,6 +399,8 @@ class Viewer:
         ttk.Button(files, text="Open masks…", command=self.open_files).pack(side="left")
         self.include_structural = tk.BooleanVar(value=False)
         ttk.Checkbutton(files, text="Include structural image", variable=self.include_structural).pack(side="left")
+        self.surface_window = None
+        ttk.Button(frame, text="Experimental native surfaces…", command=self.open_surfaces).pack(anchor="w")
         self.demo_window = None
         self.demo_button = ttk.Button(files, text="Synthetic landmark demo…", command=self.open_demo)
         self.demo_button.pack(side="left", padx=4)
@@ -227,6 +459,12 @@ class Viewer:
         self.clear()
         if point:
             self.draw()
+
+    def open_surfaces(self):
+        if self.surface_window is None or not self.surface_window.winfo_exists():
+            self.surface_window = tk.Toplevel(self.root)
+            self.native = SurfaceWindow(self.surface_window)
+        self.surface_window.lift()
 
     def open_demo(self):
         if self.demo_window is None or not self.demo_window.winfo_exists():

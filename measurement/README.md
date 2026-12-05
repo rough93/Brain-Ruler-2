@@ -179,7 +179,18 @@ endpoint belongs to the supplied segmentation and has no pial-surface validation
 For a slice pick, separate fields give the original canvas pixels, source slice
 index and screen-space snap distance. File paths and volume data are omitted.
 
-### Native scalp and pial triangles (CLI)
+### Native scalp and pial triangles (experimental window and CLI)
+
+In the mask viewer, select **Experimental native surfaces…** to open a separate
+numeric measurement window. Choose the structural reference, outer scalp NPZ
+and pial NPZ, then enter a point on the selected source mesh in NIfTI RAS+
+world mm. Both endpoints and the full 3D distance appear in this window.
+The mask canvas continues to show its own session. The reference slice uses a native voxel grid, with right/down axes labeled.
+Orange and teal markers are world-orthogonal endpoint projections. Their signed
+distances use the inverse-affine plane normal, positive toward increasing slice
+index. Center controls select the nearest slice. Use **Open synthetic 8 mm
+example** for a tilted anisotropic reference and parallel triangle pair.
+Mesh contours, native CSV and real pial qualification remain pending.
 
 From the checkout, run the following with a point on the selected source mesh
 in the structural image's NIfTI RAS+ world coordinates (mm). A wheel built from
@@ -238,3 +249,12 @@ four cardinal landmarks on the 100 mm hemisphere. The superior projection
 shows each directed leg; the reported lengths follow the curved surface.
 Switching origins preserves the fixture's target XYZ. This mode uses only the
 built-in hemisphere and is unavailable for loaded MRI data.
+
+In the experimental native window, enter an approximate world XYZ and choose
+**Preview nearest source XYZ**. Review the entered and proposed coordinates
+and their separation in mm. **Use proposed XYZ** applies the full-precision
+point and measures to the opposing mesh. Changing the entry, source or
+loaded pair clears the proposal. Equally near, spatially distinct source
+points within the 1e-7 mm tie tolerance make the proposal unavailable.
+**Measure** continues to require a point on the source. On-plane status uses
+a 1e-6 mm display tolerance.

@@ -13,7 +13,8 @@ voxel-face checks agreed on two probes in the SimNIBS Ernie tissue segmentation.
 **Synthetic landmark demo…** opens a separate hemisphere with four selectable
 origins, a fixed target and two directed arc lengths. It uses only its fixture.
 
-An optional Python CLI accepts registered native scalp and pial triangles.
+The experimental native-surface window and optional Python CLI accept registered
+scalp and pial triangles.
 Its tests use synthetic geometry; real pial qualification is pending. EEG
 mapping, real-person scalp routes and clinical navigation are outside the
 preview. The instructions below describe the existing MATLAB program.

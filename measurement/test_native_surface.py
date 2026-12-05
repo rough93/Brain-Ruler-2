@@ -50,3 +50,98 @@ class NativeSurface(unittest.TestCase):
                 run = subprocess.run(args, capture_output=True, text=True)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn(error, run.stderr)
+
+
+class NativeWindowTest(unittest.TestCase):
+    def test_tilted_pair_and_atomic_rejection(self):
+        import tkinter as tk
+        from unittest.mock import patch
+        from viewer import SurfaceWindow
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        view = SurfaceWindow(root)
+        root.update()
+        with tempfile.TemporaryDirectory() as folder:
+            ref, scalp, pial = [Path(folder)/n for n in ("ref.nii", "scalp.npz", "pial.npz")]
+            affine = np.array([[2,0,0,10],[0,2.4,-2.4,-5],[0,1.8,3.2,3],[0,0,0,1.]])
+            image = nib.Nifti1Image(np.zeros((9,9,9), np.uint8), affine)
+            image.header.set_xyzt_units("mm")
+            nib.save(image, ref)
+            digest = hashlib.sha256(ref.read_bytes()).hexdigest()
+            endpoints = {}
+            for path, k in ((scalp,4),(pial,2)):
+                coords = nib.affines.apply_affine(affine, [[1,1,k],[5,1,k],[1,5,k]])
+                endpoints[path.stem] = coords.mean(axis=0)
+                np.savez(path, role=path.stem, vertices=coords, faces=[[0,1,2]],
+                         reference_sha256=digest, space="NIfTI-RAS+-mm", xform_code=2)
+            with patch("viewer.filedialog.askopenfilename", side_effect=[ref,scalp,pial]):
+                view.open()
+            for role in ("pial","scalp"):
+                view.source.set(role)
+                view.point.set(" ".join(map(str,endpoints[role])))
+                view.button.invoke()
+                self.assertIn("8.000000 mm", view.result.get())
+                for xyz in endpoints.values():
+                    self.assertIn(", ".join(f"{v:.6f}" for v in xyz), view.result.get())
+            before = (view.session, view.files.get(), view.point.get(), view.result.get())
+            with np.load(pial) as data:
+                fields = dict(data)
+            np.savez(pial, **(fields | {"reference_sha256": "mismatch"}))
+            with patch("viewer.filedialog.askopenfilename", side_effect=[ref,scalp,pial]), patch("viewer.messagebox.showerror") as error:
+                view.open()
+                error.assert_called_once()
+            self.assertIs(view.session, before[0])
+            self.assertEqual((view.files.get(), view.point.get(), view.result.get()), before[1:])
+            view.point.set("0 0 0")
+            view.button.invoke()
+            self.assertIn("off the source", view.result.get())
+
+    def test_sheared_plane_projection(self):
+        from viewer import project_world, plane_names
+        affine = np.array([[2,0,1,3],[0,3,0,5],[0,0,4,7],[0,0,0,1.]])
+        points = nib.affines.apply_affine(affine, [[2,3,5],[4,3,1]])
+        ijk, distances = project_world(points, np.linalg.inv(affine), 2, 3)
+        np.testing.assert_allclose(distances, [8,-8])
+        np.testing.assert_allclose(ijk, [[3,3,3],[3,3,3]])
+        self.assertIn("Oblique", plane_names(affine)[0])
+
+    def test_disconnected_projection_and_shared_edge(self):
+        from native_surface import propose_source
+        tri = np.array([[0.,0,0],[4,0,0],[0,4,0]])
+        meshes = {"scalp": np.array([tri, tri+[0,0,4]])}
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            propose_source((meshes,None,None), "scalp", [1,1,2])
+        meshes["scalp"][1] = [[4,0,0],[4,4,0],[0,4,0]]
+        answer = propose_source((meshes,None,None), "scalp", [2,2,3])
+        np.testing.assert_allclose(answer["closest_point_mm"], [2,2,0])
+
+    def test_live_projection_requires_acceptance(self):
+        import tkinter as tk
+        from viewer import SurfaceWindow
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        view = SurfaceWindow(root)
+        view.example()
+        surface_point = view.endpoints[0].copy()
+        entered = " ".join(map(str,surface_point + [0,-.6,.8]))
+        view.point.set(entered)
+        view.preview.invoke()
+        self.assertEqual(view.point.get(), entered)
+        self.assertIsNone(view.endpoints)
+        self.assertIn("1.000000 mm", view.proposal_text.get())
+        view.source.set("pial")
+        self.assertTrue(view.accept.instate(["disabled"]))
+        view.source.set("scalp")
+        view.preview.invoke()
+        view.accept.invoke()
+        np.testing.assert_allclose(view.endpoints[0], surface_point)
+        self.assertIn("8.000000 mm", view.result.get())
+        self.assertIn("on plane · 0 mm", view.offsets.get())
+        self.assertNotIn("-0.000 mm", view.offsets.get())
