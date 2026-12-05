@@ -206,18 +206,20 @@ class PlaneNavigation(unittest.TestCase):
         brain = np.zeros_like(head)
         brain[2:-2, 2:-2, 3:-3] = True
         masks = dict(head=head, brain=brain)
-        affines = dict.fromkeys(masks, np.diag([2, 3, 4, 1]))
+        affine = np.diag([2., 3., 4., 1.])
+        affine[:2, :2] = [[1.6, -1.8], [1.2, 2.4]]  # rotated orthogonal columns
+        affines = dict.fromkeys(masks, affine)
         view = Viewer(root, (masks, affines), "head", [.5, 4, 5])
         root.update()
         row = view.export_row
-        self.assertEqual(row["euclidean_distance_mm"], 2)
+        self.assertAlmostEqual(row["euclidean_distance_mm"], 2)
         view.plane.current(0)
         view.plane.event_generate("<<ComboboxSelected>>")
         root.update()
         self.assertEqual(int(view.slider.cget("to")), 6)
         self.assertIn("Target off", view.orientation.get())
         view.center(1)
-        self.assertEqual(view.k.get(), 2)
+        self.assertIn(view.k.get(), (1, 2))  # target lies halfway between slices
         self.assertIs(view.export_row, row)
         view.plane.current(1)
         view.change_plane()
@@ -271,3 +273,45 @@ class NamedExamples(unittest.TestCase):
             self.assertNotIn("Synthetic volume", viewer.files.get())
             self.assertIn("head.nii.gz", viewer.files.get())
             self.assertIsNone(viewer.export_row)
+
+
+class PhysicalAspect(unittest.TestCase):
+    def test_fit_and_plane_specific_skew(self):
+        from viewer import slice_viewport
+        for spacing, size in [((1,1,1), (240,240)), ((2,4,1), (120,240))]:
+            affine = np.diag([*spacing,1.])
+            frame, skew = slice_viewport(affine, (0,1), (10,10), (320,240))
+            self.assertFalse(skew)
+            self.assertEqual(frame[2:], size)
+        affine[0,2] = .5
+        for axes, expected in [((0,1), False), ((0,2), True), ((1,2), False)]:
+            frame, skew = slice_viewport(affine, axes, (10,10), (320,240), square_if_skew=True)
+            self.assertEqual(skew, expected)
+            if expected:
+                self.assertEqual(frame[2:], (240,240))
+
+    def test_live_oblique_example_raster_and_markers(self):
+        import tkinter as tk
+        from viewer import PLANES, SurfaceWindow
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        view = SurfaceWindow(root)
+        view.example()
+        root.update()
+        # Synthetic scalp source at native [15,14,10]; perpendicular target at [15,14,8].
+        for axis, (u,v,_) in enumerate(PLANES):
+            view.plane.current(axis)
+            view.change_plane()
+            root.update()
+            w, h = view.image.width(), view.image.height()
+            lengths = np.array([31*2,29*3,19*4])
+            self.assertLess(abs(w-h*lengths[u]/lengths[v]), 1.1)
+            left,top = view.canvas.coords(view.canvas.find_all()[0])
+            for marker, point in zip(view.canvas.find_withtag("endpoint"), ([15,14,10],[15,14,8]), strict=True):
+                x1,y1,x2,y2 = view.canvas.coords(marker)
+                np.testing.assert_allclose([(x1+x2)/2,(y1+y2)/2],
+                    [left+(point[u]+.5)*w/view.background.shape[u], top+(point[v]+.5)*h/view.background.shape[v]],
+                    atol=1e-5)

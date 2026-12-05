@@ -185,7 +185,7 @@ In the mask viewer, select **Experimental native surfaces…** to open a separat
 numeric measurement window. Choose the structural reference, outer scalp NPZ
 and pial NPZ, then enter a point on the selected source mesh in NIfTI RAS+
 world mm. Both endpoints and the full 3D distance appear in this window.
-The mask canvas continues to show its own session. The reference slice uses a native voxel grid, with right/down axes labeled.
+The mask canvas continues to show its own session. Both viewers label the right/down voxel axes and preserve the physical aspect ratio of orthogonal in-plane axes, including oblique slices. For a sheared plane the legend flags the omitted skew. The rectangular voxel-grid display then approximates the geometry, while measurements still use the full affine.
 Orange and teal markers are world-orthogonal endpoint projections. Their signed
 distances use the inverse-affine plane normal, positive toward increasing slice
 index. Center controls select the nearest slice. Use **Open synthetic 8 mm
