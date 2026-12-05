@@ -217,6 +217,17 @@ def save_csv(root, path, write):
             temporary.unlink(missing_ok=True)
 
 
+def synthetic_montage(reference, code):
+    point = [40., 4.6, 60.2]  # synthetic scalp at voxel (15,14,10)
+    doc = dict(space="NIfTI-RAS+-mm", reference_sha256=reference, xform_code=code,
+               registration_provenance="Synthetic fixture in its generated structural frame",
+               midsagittal_plane=dict(point_mm=point, right_unit_normal=[1,0,0]),
+               electrodes=[dict(label="Synthetic A", side="midline", xyz_mm=point, position_uncertainty_mm=.1),
+                           dict(label="Synthetic B", side="midline", xyz_mm=[40.,4.6,61.2],
+                                position_uncertainty_mm=.1)])
+    return doc
+
+
 class MontageWindow:
     def __init__(self, root, native):
         self.root = root
@@ -252,6 +263,9 @@ class MontageWindow:
                                           filetypes=[("Montage JSON", "*.json")])
         if not path:
             return
+        self.load(path)
+
+    def load(self, path):
         self.records = None
         self.export_button.state(["disabled"])
         self.table.delete(*self.table.get_children())
@@ -393,7 +407,7 @@ class SurfaceWindow:
         self.preview.state(["!disabled"])
         return True
 
-    def example(self):
+    def example(self, *, montage=False):
         with TemporaryDirectory() as folder:
             ref = Path(folder) / "reference.nii"
             affine = np.array([[2,0,0,10], [0,2.4,-2.4,-5], [0,1.8,3.2,3], [0,0,0,1.]])
@@ -414,6 +428,11 @@ class SurfaceWindow:
                 self.source.set("scalp")
                 self.point.set(" ".join(map(str, nib.affines.apply_affine(affine, [15,14,10]))))
                 self.measure()
+                if montage:
+                    path = Path(folder, "synthetic-montage.json")
+                    path.write_text(json.dumps(synthetic_montage(digest, self.session[2])))
+                    self.open_montage()
+                    self.montage.load(path)
 
     def entered_xyz(self):
         point = [float(v) for v in self.point.get().split()]
@@ -577,6 +596,10 @@ class Viewer:
         ttk.Button(files, text="Open masks…", command=self.open_files).pack(side="left")
         self.include_structural = tk.BooleanVar(value=False)
         ttk.Checkbutton(files, text="Include structural image", variable=self.include_structural).pack(side="left")
+        self.montage_demo_window = None
+        self.montage_demo_button = ttk.Button(frame, text="Synthetic registered montage demo…",
+                                               command=self.open_montage_demo)
+        self.montage_demo_button.pack(anchor="w")
         self.surface_window = None
         ttk.Button(frame, text="Experimental native surfaces…", command=self.open_surfaces).pack(anchor="w")
         self.demo_window = None
@@ -637,6 +660,12 @@ class Viewer:
         self.clear()
         if point:
             self.draw()
+
+    def open_montage_demo(self):
+        if self.montage_demo_window is None or not self.montage_demo_window.winfo_exists():
+            self.montage_demo_window = tk.Toplevel(self.root)
+            self.montage_demo = SurfaceWindow(self.montage_demo_window)
+        self.montage_demo.example(montage=True)
 
     def open_surfaces(self):
         if self.surface_window is None or not self.surface_window.winfo_exists():
