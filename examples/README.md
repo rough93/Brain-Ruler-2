@@ -146,7 +146,9 @@ The phantom measures between voxel-cell faces. Its reverse probe is nearest
 to a different point on the stepped head boundary. All three volumes are
 generated on demand. The Ernie recipe requires separately obtained local data.
 
-### Registered montage batch geometry (source-only research example)
+### Registered montage batch geometry
+
+In the standalone viewer, open **Experimental native surfaces…**, load the structural reference and both meshes, then choose **Registered EEG montage…** and open the registered JSON file. Inspect accepted distances and individual rejection reasons. **Export all rows CSV…** writes the same fields as the source CLI, including file hashes and registration provenance. A rejected document clears the previous table and disables export.
 
 From the checkout, run the native mesh importer and batch measurement on a
 montage already registered to the same structural MRI:
