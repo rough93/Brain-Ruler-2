@@ -4,6 +4,7 @@ import hashlib
 import io
 import csv
 import json
+import os
 from tempfile import NamedTemporaryFile, TemporaryDirectory, mkdtemp
 import tkinter as tk
 from functools import lru_cache
@@ -18,7 +19,7 @@ from scipy.ndimage import binary_erosion
 if __package__:
     from .route_scene import RouteScene
     from .native_3d import Native3D
-    from .convert_freesurfer import convert
+    from .convert_freesurfer import convert, digest as file_digest
     from .registered_montage import read_montage, write_records
     from .volume_examples import NAMES, HEAD_POINTS, write_example
     from .native_surface import read_reference, read_surface, slice_segments, load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
@@ -27,7 +28,7 @@ if __package__:
 else:  # Direct source-script entry point
     from route_scene import RouteScene
     from native_3d import Native3D
-    from convert_freesurfer import convert
+    from convert_freesurfer import convert, digest as file_digest
     from registered_montage import read_montage, write_records
     from volume_examples import NAMES, HEAD_POINTS, write_example
     from native_surface import read_reference, read_surface, slice_segments, load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
@@ -338,11 +339,34 @@ class PialInspection:
         self.plane = ttk.Combobox(controls,state="readonly",width=17)
         self.plane.pack(side="left")
         self.plane.bind("<<ComboboxSelected>>", lambda _: self.change_plane())
+        self.receipt = None
+        self.export_button = ttk.Button(self.root,text="Save inspection receipt…",command=self.save_receipt)
+        self.export_button.pack()
+        self.export_button.state(["disabled"])
         self.slider = tk.Scale(self.root,from_=0,to=0,orient="horizontal",command=lambda _: self.draw())
         self.slider.pack(fill="x")
         self.canvas = tk.Canvas(self.root,width=480,height=340,bg="#18212a",highlightthickness=0)
         self.canvas.pack()
         ttk.Label(self.root,textvariable=self.status,padding=6).pack()
+
+    def invalidate_receipt(self):
+        self.receipt = None
+        self.export_button.state(["disabled"])
+
+    def save_receipt(self):
+        if self.receipt is None:
+            return
+        output = filedialog.asksaveasfilename(title="Save inspection receipt to a new file",
+                                              defaultextension=".json",parent=self.root)
+        if not output:
+            return
+        try:
+            with TemporaryDirectory(dir=Path(output).parent) as folder:
+                tmp = Path(folder)/"receipt.json"
+                tmp.write_text(json.dumps(self.receipt,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                os.link(tmp,output)
+        except OSError as error:
+            messagebox.showerror("Receipt was not saved",str(error),parent=self.root)
 
     def open(self):
         paths = []
@@ -370,6 +394,7 @@ class PialInspection:
             messagebox.showerror("Hemisphere pair rejected",str(error),parent=self.root)
 
     def load_pair(self, reference, folder):
+        self.invalidate_receipt()
         folder = folder.resolve()
         orig = folder/"mri"/"orig.mgz"
         sources = {side: folder/"surf"/f"{prefix}.pial" for side,prefix in
@@ -381,25 +406,50 @@ class PialInspection:
             raise ValueError("Duplicate hemisphere file")
         with TemporaryDirectory() as work:
             meshes, receipts = {}, {}
+            original_digest = file_digest(orig)
             for side, path in sources.items():
                 meshes[side] = Path(work)/f"{side}.npz"
+                before = file_digest(path)
                 receipts[side] = convert(path,orig,reference,"pial",meshes[side])
+                if before != receipts[side]["surface_sha256"] or original_digest != receipts[side]["orig_sha256"]:
+                    raise ValueError("FreeSurfer input changed during conversion")
             if receipts["left"]["surface_sha256"] == receipts["right"]["surface_sha256"]:
                 raise ValueError("Duplicate hemisphere contents")
             if receipts["left"]["orig_sha256"] != receipts["right"]["orig_sha256"]:
                 raise ValueError("FreeSurfer reference changed during import")
-            self.load_layers(reference,meshes,"FreeSurfer · left teal / right amber")
+            self.load_layers(reference,meshes,"FreeSurfer · left teal / right amber",receipts)
 
     def load(self, reference, mesh, label):
         self.load_layers(reference,{"pial":mesh},label)
 
-    def load_layers(self, reference, meshes, label):
+    def load_layers(self, reference, meshes, label, conversions=None):
+        self.invalidate_receipt()
+        before = file_digest(reference)
         volume, affine, code, digest = read_reference(reference)
         inverse = np.linalg.inv(affine)
+        if before != digest:
+            raise ValueError("Structural reference changed during import")
+        receipt = dict(schema_version=1,scope="Geometry loaded; anatomical alignment not certified.",
+                       frame="NIfTI-RAS+-mm",xform_code=code,structural_sha256=digest,
+                       voxel_to_world_mm=affine.tolist(),surfaces=[])
         voxels = {}
         for side,mesh in meshes.items():
-            world = read_surface(mesh,"pial",digest,code,inverse,volume.shape)
+            raw = Path(mesh).read_bytes()
+            mesh_digest = hashlib.sha256(raw).hexdigest()
+            layer = dict(role="pial",hemisphere=side if conversions else "unspecified",
+                         input_format="registered NPZ",source_sha256=mesh_digest,
+                         source_frame="NIfTI-RAS+-mm",source_to_world_mm=np.eye(4).tolist())
+            if conversions:
+                conversion = conversions[side]
+                if conversion["structural_sha256"] != digest or conversion["output_sha256"] != mesh_digest:
+                    raise ValueError("Converted input changed during import")
+                layer.update(input_format="FreeSurfer triangle",source_frame="tkregister RAS mm",
+                             source_sha256=conversion["surface_sha256"],orig_sha256=conversion["orig_sha256"],
+                             converted_npz_sha256=mesh_digest,source_to_world_mm=conversion["surface_to_scanner_mm"])
+            world = read_surface(io.BytesIO(raw),"pial",digest,code,inverse,volume.shape)
             voxels[side] = nib.affines.apply_affine(inverse,world)
+            layer["triangle_count"] = len(world)
+            receipt["surfaces"].append(layer)
         if "left" in voxels and np.array_equal(voxels["left"],voxels["right"]):
             raise ValueError("Identical hemisphere triangles")
         background = grayscale(volume)
@@ -407,6 +457,8 @@ class PialInspection:
         self.plane.configure(values=plane_names(affine))
         self.plane.current(2)
         self.change_plane()
+        self.receipt = receipt
+        self.export_button.state(["!disabled"])
 
     def change_plane(self):
         if self.volume is None:

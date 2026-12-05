@@ -76,6 +76,29 @@ def check_pial_pair(inspect, folder):
             inspect.fs_pair.invoke()
             inspect.root.update()
 
+    def exported(name):
+        path = base/name
+        with patch("tkinter.filedialog.asksaveasfilename",return_value=str(path)):
+            inspect.export_button.invoke()
+        raw = path.read_bytes()
+        with patch("tkinter.filedialog.asksaveasfilename",return_value=str(path)), patch(
+                "tkinter.messagebox.showerror") as refused:
+            inspect.export_button.invoke()
+            refused.assert_called_once()
+        if path.read_bytes() != raw:
+            raise RuntimeError("Receipt overwrite was not atomic")
+        doc = json.loads(raw)
+        if doc["structural_sha256"] != hashlib.sha256(ref.read_bytes()).hexdigest() or doc["xform_code"] != 1:
+            raise RuntimeError("Incorrect inspection reference")
+        np.testing.assert_allclose(doc["voxel_to_world_mm"], nib.load(ref).affine)
+        return doc
+
+    mesh, = base.glob("brain-ruler-surfaces-*/pial.npz")
+    inspect.load(ref,mesh,"Test")
+    npz, = exported("npz-inspection.json")["surfaces"]
+    if npz["source_sha256"] != hashlib.sha256(mesh.read_bytes()).hexdigest() or npz["role"] != "pial":
+        raise RuntimeError("Incorrect NPZ receipt")
+    np.testing.assert_array_equal(npz["source_to_world_mm"], np.eye(4))
     for side in expected:
         write(side)
     invoke()
@@ -83,11 +106,26 @@ def check_pial_pair(inspect, folder):
         np.testing.assert_allclose(inspect.triangles[side][0],vertices,atol=1e-6)
         if len(inspect.canvas.find_withtag(side)) != 1:
             raise RuntimeError("Missing hemisphere contour on axial slice")
+    with patch("tkinter.filedialog.askopenfilename",return_value=""):
+        inspect.fs_pair.invoke()
+    pair = exported("pair-inspection.json")
+    for layer in pair["surfaces"]:
+        side = layer["hemisphere"]
+        surface = root/"surf"/("lh.pial" if side == "left" else "rh.pial")
+        if (layer["source_sha256"] != hashlib.sha256(surface.read_bytes()).hexdigest()
+                or layer["orig_sha256"] != hashlib.sha256(orig.read_bytes()).hexdigest()
+                or layer["triangle_count"] != 1):
+            raise RuntimeError("Incorrect hemisphere receipt")
+        src,_ = nib.freesurfer.read_geometry(str(surface))
+        np.testing.assert_allclose(nib.affines.apply_affine(layer["source_to_world_mm"],src),
+                                   nib.affines.apply_affine(nib.load(ref).affine,expected[side]))
     previous = inspect.triangles
     def reject():
         with patch("tkinter.messagebox.showerror") as error:
             invoke()
             error.assert_called_once()
+        if inspect.receipt is not None or not inspect.export_button.instate(["disabled"]):
+            raise RuntimeError("Stale inspection receipt after rejected selection")
         if inspect.triangles is not previous:
             raise RuntimeError("Rejected hemisphere import changed the inspection")
     right = root/"surf"/"rh.pial"
