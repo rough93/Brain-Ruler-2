@@ -331,6 +331,8 @@ class PialInspection:
         controls = ttk.Frame(self.root, padding=6)
         controls.pack()
         ttk.Button(controls,text="Open MRI and pial NPZ…",command=self.open).pack(side="left")
+        self.fs_pair = ttk.Button(controls,text="Open FreeSurfer hemispheres…",command=self.open_pair)
+        self.fs_pair.pack(side="left")
         self.demo = ttk.Button(controls,text="Synthetic contour example",command=self.example)
         self.demo.pack(side="left")
         self.plane = ttk.Combobox(controls,state="readonly",width=17)
@@ -354,11 +356,52 @@ class PialInspection:
         except INPUT_ERRORS as error:
             messagebox.showerror("Inspection load rejected",str(error),parent=self.root)
 
+    def open_pair(self):
+        reference = filedialog.askopenfilename(title="Select matching scanner-space NIfTI",parent=self.root)
+        if not reference:
+            return
+        folder = filedialog.askdirectory(title="Select one FreeSurfer reconstruction (mri and surf folders)",
+                                         parent=self.root)
+        if not folder:
+            return
+        try:
+            self.load_pair(reference, Path(folder))
+        except INPUT_ERRORS + (RuntimeError, np.linalg.LinAlgError) as error:
+            messagebox.showerror("Hemisphere pair rejected",str(error),parent=self.root)
+
+    def load_pair(self, reference, folder):
+        folder = folder.resolve()
+        orig = folder/"mri"/"orig.mgz"
+        sources = {side: folder/"surf"/f"{prefix}.pial" for side,prefix in
+                   (("left","lh"),("right","rh"))}
+        for path in (orig,*sources.values()):
+            if not path.is_file() or path.resolve() != path:
+                raise ValueError(f"Expected a regular, unlinked {path.relative_to(folder)} in this reconstruction")
+        if sources["left"].samefile(sources["right"]):
+            raise ValueError("Duplicate hemisphere file")
+        with TemporaryDirectory() as work:
+            meshes, receipts = {}, {}
+            for side, path in sources.items():
+                meshes[side] = Path(work)/f"{side}.npz"
+                receipts[side] = convert(path,orig,reference,"pial",meshes[side])
+            if receipts["left"]["surface_sha256"] == receipts["right"]["surface_sha256"]:
+                raise ValueError("Duplicate hemisphere contents")
+            if receipts["left"]["orig_sha256"] != receipts["right"]["orig_sha256"]:
+                raise ValueError("FreeSurfer reference changed during import")
+            self.load_layers(reference,meshes,"FreeSurfer · left teal / right amber")
+
     def load(self, reference, mesh, label):
+        self.load_layers(reference,{"pial":mesh},label)
+
+    def load_layers(self, reference, meshes, label):
         volume, affine, code, digest = read_reference(reference)
         inverse = np.linalg.inv(affine)
-        world = read_surface(mesh,"pial",digest,code,inverse,volume.shape)
-        voxels = nib.affines.apply_affine(inverse,world)
+        voxels = {}
+        for side,mesh in meshes.items():
+            world = read_surface(mesh,"pial",digest,code,inverse,volume.shape)
+            voxels[side] = nib.affines.apply_affine(inverse,world)
+        if "left" in voxels and np.array_equal(voxels["left"],voxels["right"]):
+            raise ValueError("Identical hemisphere triangles")
         background = grayscale(volume)
         self.volume, self.affine, self.triangles, self.label = background, affine, voxels, label
         self.plane.configure(values=plane_names(affine))
@@ -387,10 +430,15 @@ class PialInspection:
         pixels = plane[xs[None,:],ys[:,None]]
         self.image = tk.PhotoImage(data=f"P5\n{w} {h}\n255\n".encode()+pixels.tobytes(),format="PPM")
         self.canvas.create_image(x,y,anchor="nw",image=self.image)
-        segments,coplanar = slice_segments(self.triangles,axis,index)
-        for line in (segments[:,:,[u,v]]+.5)*[w/nu,h/nv]+[x,y]:
-            self.canvas.create_line(*line.ravel(),fill="#73ffdb",width=2,tags="contour")
-        note = "Pial intersection" if len(segments) else "No intersection segments"
+        count = coplanar = 0
+        for side, triangles in self.triangles.items():
+            segments,flat = slice_segments(triangles,axis,index)
+            count += len(segments)
+            coplanar += flat
+            color = "#ffbf69" if side == "right" else "#73ffdb"
+            for line in (segments[:,:,[u,v]]+.5)*[w/nu,h/nv]+[x,y]:
+                self.canvas.create_line(*line.ravel(),fill=color,width=2,tags=("contour",side))
+        note = "Pial intersection" if count else "No intersection segments"
         self.status.set(f"{self.label} · {note} · +{'ijk'[u]} right, +{'ijk'[v]} down"
                         + (" · skew omitted" if skew else "")
                         + (f" · {coplanar} coplanar faces omitted" if coplanar else ""))
