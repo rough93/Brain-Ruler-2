@@ -6,7 +6,9 @@ import numpy as np
 
 
 class Native3D:
-    def __init__(self, parent, meshes):
+    def __init__(self, parent, meshes, *, endpoint_labels=("Source", "Target"),
+                 caption="Gold segment uses the measured world XYZ endpoints · select points in the slice viewer."):
+        self.endpoint_labels = endpoint_labels
         self.root = tk.Toplevel(parent)
         self.root.title("Native surfaces · 3D inspection")
         controls = ttk.Frame(self.root, padding=8)
@@ -36,7 +38,7 @@ class Native3D:
         self.status = tk.StringVar(self.root)
         ttk.Label(self.root, textvariable=self.status, padding=6).pack()
         ttk.Label(self.root, text="Drag to rotate · orthographic wireframe · up to 600 triangles per surface").pack()
-        ttk.Label(self.root, text="Gold segment uses the measured world XYZ endpoints · select points in the slice viewer.").pack()
+        ttk.Label(self.root, text=caption).pack()
         self.points = None
         self.reset()
 
@@ -75,7 +77,7 @@ class Native3D:
         if self.points is not None:
             xy = self.project(self.points)
             self.canvas.create_line(*xy.ravel(), width=3, fill="#ffe18a", tags="segment")
-            for (x,y), label, color in zip(xy, ("Source","Target"), ("#ffae58","#69e2d0")):
+            for (x,y), label, color in zip(xy, self.endpoint_labels, ("#ffae58","#69e2d0")):
                 self.canvas.create_oval(x-4,y-4,x+4,y+4,fill=color,outline="")
                 self.canvas.create_text(x+7,y,anchor="w",text=label,fill=color)
             self.status.set(f"3D distance   {np.linalg.norm(self.points[1]-self.points[0]):.3f} mm")
