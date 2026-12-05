@@ -277,6 +277,31 @@ def demo(check):
                 native.point.set("")
                 if scene.canvas.find_withtag("segment"):
                     raise RuntimeError("Stale 3D segment after source edit")
+                viewer.head_demo_button.invoke()
+                root.update()
+                head = viewer.head_demo
+                scene = head.scene
+                # Every inner triangle lies at z <= 84; the north vertex attains the bound.
+                np.testing.assert_allclose(head.endpoints, [[0, 0, 104], [0, 0, 84]], atol=1e-8)
+                np.testing.assert_allclose(head.export_row["euclidean_distance_mm"], 20, atol=1e-8)
+                before = scene.canvas.coords("segment")
+                scene.canvas.event_generate("<ButtonPress-1>", x=100, y=100)
+                scene.canvas.event_generate("<B1-Motion>", x=145, y=115)
+                if np.allclose(scene.canvas.coords("segment"), before):
+                    raise RuntimeError("Synthetic head rotation failed")
+                for role in ("scalp", "pial"):
+                    scene.visible[role].set(False)
+                    scene.draw()
+                    if scene.canvas.find_withtag(role):
+                        raise RuntimeError("Hidden synthetic surface still displayed")
+                    scene.visible[role].set(True)
+                scene.reset()
+                np.testing.assert_allclose(scene.canvas.coords("segment"), before)
+                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
+                    scene.root.lift()
+                    root.update()
+                    subprocess.run(["import", "-window", str(scene.root.winfo_id()), "synthetic-3d-head.png"],
+                                   env=env, check=True, timeout=15)
             else:
                 root.mainloop()
         finally:

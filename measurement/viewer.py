@@ -298,6 +298,28 @@ class MontageWindow:
             save_csv(self.root, path, lambda stream: write_records(stream, records))
 
 
+def nested_head_surfaces():
+    """Closed synthetic ellipsoids with shared topology and explicit polar vertices."""
+    sectors = 16
+    points = [[0, 0, -1]]
+    faces = []
+    for latitude in np.linspace(-np.pi/2, np.pi/2, 11)[1:-1]:
+        for longitude in np.arange(sectors) * (2*np.pi/sectors):
+            points.append([np.cos(latitude)*np.cos(longitude),
+                           np.cos(latitude)*np.sin(longitude), np.sin(latitude)])
+    north = len(points)
+    points.append([0, 0, 1])
+    for j in range(sectors):
+        a, b = 1+j, 1+(j+1) % sectors
+        faces.append((0, b, a))
+        while a+sectors < north:
+            faces.extend(((a, b, b+sectors), (a, b+sectors, a+sectors)))
+            a, b = a+sectors, b+sectors
+        faces.append((a, b, north))
+    unit = np.asarray(points)
+    return (unit*[72, 88, 104], unit*[60, 72, 84]), faces
+
+
 class SurfaceWindow:
     def __init__(self, root):
         self.root = root
@@ -473,11 +495,18 @@ class SurfaceWindow:
         self.preview.state(["!disabled"])
         return True
 
-    def example(self, *, montage=False, off_slice=False):
+    def example(self, *, montage=False, off_slice=False, head=False):
         with TemporaryDirectory() as folder:
             ref = Path(folder) / "reference.nii"
             affine = np.array([[2,0,0,10], [0,2.4,-2.4,-5], [0,1.8,3.2,3], [0,0,0,1.]])
-            if off_slice:
+            faces = [[0, 1, 2]]
+            if head:
+                affine = np.diag([6., 7., 12., 1.])
+                affine[:3, 3] = [-90, -98, -108]
+                patches, faces = nested_head_surfaces()
+                source = [0, 0, 104]
+                label = "Synthetic 3D head · Nested ellipsoids (20 mm)"
+            elif off_slice:
                 affine = np.diag([1., 1., 2., 1.])
                 affine[:3, 3] = [-15, -14, -18]
                 # Every base vertex satisfies 0.6*x + 0.8*z = 0.
@@ -498,13 +527,17 @@ class SurfaceWindow:
             paths = [ref]
             for role, vertices in zip(("scalp", "pial"), patches):
                 path = Path(folder) / (role + ".npz")
-                np.savez(path, vertices=vertices, faces=[[0,1,2]], role=role, space="NIfTI-RAS+-mm",
+                np.savez(path, vertices=vertices, faces=faces, role=role, space="NIfTI-RAS+-mm",
                          reference_sha256=digest, xform_code=2)
                 paths.append(path)
             if self.load(paths, label):
                 self.source.set("scalp")
                 self.point.set(" ".join(map(str, source)))
                 self.measure()
+                if head:
+                    self.open_scene()
+                    self.scene.root.title(label)
+                    ttk.Label(self.scene.root, text=label).pack()
                 if montage:
                     path = Path(folder, "synthetic-montage.json")
                     path.write_text(json.dumps(synthetic_montage(digest, self.session[2])))
@@ -683,6 +716,10 @@ class Viewer:
         self.montage_demo_button = ttk.Button(frame, text="Synthetic registered montage demo…",
                                                command=self.open_montage_demo)
         self.montage_demo_button.pack(anchor="w")
+        self.head_demo_window = None
+        self.head_demo_button = ttk.Button(frame, text="Open synthetic 3D head (20 mm)",
+                                           command=self.open_head_demo)
+        self.head_demo_button.pack(anchor="w")
         self.surface_window = None
         ttk.Button(frame, text="Experimental native surfaces…", command=self.open_surfaces).pack(anchor="w")
         self.demo_window = None
@@ -743,6 +780,12 @@ class Viewer:
         self.clear()
         if point:
             self.draw()
+
+    def open_head_demo(self):
+        if self.head_demo_window is None or not self.head_demo_window.winfo_exists():
+            self.head_demo_window = tk.Toplevel(self.root)
+            self.head_demo = SurfaceWindow(self.head_demo_window)
+        self.head_demo.example(head=True)
 
     def open_montage_demo(self):
         if self.montage_demo_window is None or not self.montage_demo_window.winfo_exists():
