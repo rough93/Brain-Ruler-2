@@ -2,7 +2,13 @@ name: Synthetic measurement smoke
 on:
   pull_request:
     branches: [main]
-    types: [synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'measurement/**'
+      - 'examples/**'
+      - 'bundle/**'
+      - 'pyproject.toml'
+      - '.github/workflows/measurement-smoke.yml'
   workflow_dispatch:
 
 permissions:
@@ -10,7 +16,6 @@ permissions:
 
 jobs:
   smoke:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 2
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
