@@ -105,11 +105,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
-      - name: Save synthetic Linux window capture when available
+      - name: Save synthetic Linux viewer and landmark windows
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: synthetic-linux-preview
-          path: ${{ runner.temp }}/synthetic-preview.png
-          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/synthetic-preview.png
+            ${{ runner.temp }}/synthetic-landmark-map.png
+          if-no-files-found: error
           retention-days: 3

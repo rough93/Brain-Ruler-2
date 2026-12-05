@@ -1,7 +1,6 @@
 """Launch the research viewer, with a generated demonstration on double-click."""
 import csv
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,11 +46,33 @@ def demo(check):
                         float(row["snap_offset_px"]) <= 0):
                     raise RuntimeError("Synthetic pick/export check failed")
                 print("Mapped Tk viewer loaded, picked and exported 4 mm with injected dialog paths")
-                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1" and shutil.which("import"):
+                viewer.demo_button.invoke()
+                root.update()
+                demo = viewer.demo
+                expected = ("left preauricular", "right preauricular", "nasion", "inion")
+                if tuple(demo.selector["values"]) != expected or not demo.map.winfo_ismapped():
+                    raise RuntimeError("Synthetic landmark selector failed to open")
+                fixed = demo.target.copy()
+                for index, origin in enumerate(expected):
+                    demo.selector.current(index)
+                    demo.selector.event_generate("<<ComboboxSelected>>")
+                    root.update()
+                    legs = [demo.map.coords(item) for item in demo.map.find_withtag("leg")]
+                    if (len(legs) != 2 or legs[0][-2:] != legs[1][:2]
+                            or legs[0][:2] != list(demo.project(demo.landmarks[origin]))
+                            or legs[1][-2:] != list(demo.project(fixed))
+                            or origin not in demo.details.get() or demo.details.get().count(" cm") != 2):
+                        raise RuntimeError(f"Incorrect landmark map for {origin}")
+                print("Verified all four synthetic origins, connected legs and fixed target")
+                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
                     env = os.environ.copy()
                     env["LD_LIBRARY_PATH"] = env.get("LD_LIBRARY_PATH_ORIG", "")
+                    subprocess.run(["import", "-window", str(viewer.demo_window.winfo_id()),
+                                    "synthetic-landmark-map.png"], env=env, check=True, timeout=15)
+                    viewer.demo_window.destroy()
+                    root.update()
                     subprocess.run(["import", "-window", str(root.winfo_id()),
-                                    "synthetic-preview.png"], env=env, check=False, timeout=15)
+                                    "synthetic-preview.png"], env=env, check=True, timeout=15)
             else:
                 root.mainloop()
         finally:

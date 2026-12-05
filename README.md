@@ -3,6 +3,20 @@
 
 Repository for the Brain Ruler 2 program. Wiki at the [Brain Ruler 2 Notion](https://www.notion.so/brainruler/Brain-Ruler-Wiki-a59eebccfc844317acb4a300cddc4e6b)
 
+## Standalone research preview (draft)
+
+The preview opens with synthetic masks. **Open masks…** loads aligned, presegmented
+head and brain NIfTI files for bidirectional boundary measurements. Independent
+voxel-face checks agreed on two probes in the SimNIBS Ernie tissue segmentation.
+**Synthetic landmark demo…** opens a separate hemisphere with four selectable
+origins, a fixed target and two directed arc lengths. It uses only its fixture.
+
+An optional Python CLI accepts registered native scalp and pial triangles.
+Its tests use synthetic geometry; real pial qualification is pending. EEG
+mapping, real-person scalp routes and clinical navigation are outside the
+preview. The instructions below describe the existing MATLAB program.
+[Preview instructions](measurement/README.md) · [Ernie qualification](examples/simnibs-v4.1.md)
+
 # Changelog
 
 ## 2.0.3 - 02/16/2024

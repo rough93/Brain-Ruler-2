@@ -14,8 +14,10 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
+    from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
+    from arc_demo import ArcDemo
     from nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 
 
@@ -165,6 +167,9 @@ class Viewer:
         ttk.Button(files, text="Open masks…", command=self.open_files).pack(side="left")
         self.include_structural = tk.BooleanVar(value=False)
         ttk.Checkbutton(files, text="Include structural image", variable=self.include_structural).pack(side="left")
+        self.demo_window = None
+        self.demo_button = ttk.Button(files, text="Synthetic landmark demo…", command=self.open_demo)
+        self.demo_button.pack(side="left", padx=4)
         self.files = tk.StringVar(value=file_summary(paths) if paths else "")
         ttk.Label(frame, textvariable=self.files, wraplength=430, justify="left").pack(anchor="w")
         controls = ttk.Frame(frame)
@@ -213,6 +218,12 @@ class Viewer:
         self.clear()
         if point:
             self.draw()
+
+    def open_demo(self):
+        if self.demo_window is None or not self.demo_window.winfo_exists():
+            self.demo_window = tk.Toplevel(self.root)
+            self.demo = ArcDemo(self.demo_window)
+        self.demo_window.lift()
 
     def open_files(self):
         paths = []
@@ -397,10 +408,6 @@ def main():
     if args.synthetic_arcs:
         if any((args.head, args.brain, args.structural, args.point)):
             parser.error("the synthetic scalp map uses only its built-in fixture")
-        if __package__:
-            from .arc_demo import ArcDemo
-        else:
-            from arc_demo import ArcDemo
         root = tk.Tk()
         ArcDemo(root)
         root.mainloop()
