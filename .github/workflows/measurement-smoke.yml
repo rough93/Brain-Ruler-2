@@ -132,5 +132,6 @@ jobs:
             ${{ runner.temp }}/off-slice-example.png
             ${{ runner.temp }}/synthetic-3d-head.png
             ${{ runner.temp }}/four-origin-tracks.png
+            ${{ runner.temp }}/pial-inspection.png
           if-no-files-found: error
           retention-days: 3

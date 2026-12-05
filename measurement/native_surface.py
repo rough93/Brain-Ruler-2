@@ -48,13 +48,18 @@ def read_surface(path, role, digest, code, inverse, shape):
     return triangles
 
 
-def load_surface_reference(structural, scalp, pial):
+def read_reference(structural):
     volume, affine, code = load_volume(structural)
     hashed = hashlib.sha256()
     with open(structural, "rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             hashed.update(block)
     digest = hashed.hexdigest()
+    return volume, affine, code, digest
+
+
+def load_surface_reference(structural, scalp, pial):
+    volume, affine, code, digest = read_reference(structural)
     inverse = np.linalg.inv(affine)
     meshes = {role: read_surface(path, role, digest, code, inverse, volume.shape)
               for role, path in (("scalp", scalp), ("pial", pial))}
@@ -95,3 +100,23 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+def slice_segments(triangles, axis, index):
+    """Clip voxel-space triangles to a voxel-center plane; report coplanar faces."""
+    h = triangles[:, :, axis] - index
+    h[np.abs(h) <= 1e-8] = 0
+    candidate = (h.min(axis=1) <= 0) & (h.max(axis=1) >= 0)
+    segments = []
+    coplanar = 0
+    for tri, distances in zip(triangles[candidate], h[candidate]):
+        points = list(tri[distances == 0])
+        if len(points) == 3:
+            coplanar += 1
+            continue
+        for i, j in ((0,1),(1,2),(2,0)):
+            if distances[i]*distances[j] < 0:
+                t = distances[i]/(distances[i]-distances[j])
+                points.append(tri[i] + t*(tri[j]-tri[i]))
+        if len(points) == 2:
+            segments.append(points)
+    return np.asarray(segments).reshape(-1,2,3), coplanar

@@ -8,7 +8,8 @@ session, processing software, file hashes, spatial frame and any applied transfo
 | Aligned binary head and brain masks, optional aligned T1 | **Open masks…** | Exterior head voxel faces and brain-mask voxel faces |
 | Matched structural NIfTI and registered scalp/pial triangles | **Experimental native surfaces…** | Declared scalp and pial triangle surfaces |
 | Native pair above plus an explicitly registered, labelled montage | **Registered EEG montage…** in the native window | Supplied scalp electrode to opposing mesh; inspect per-row validity |
-| T1 alone, or T1 plus pial surfaces alone | External overlay inspection only | The preview requires both opposing boundaries for a distance |
+| T1 and matched pial NPZ | **Inspect pial alignment…** | Inspect triangle intersections in three native slice planes |
+| T1 alone | Prepare or obtain matched boundaries | Intensity alone does not define a measured surface |
 
 ## Before measuring
 

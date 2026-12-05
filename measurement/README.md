@@ -185,6 +185,7 @@ In the mask viewer, select **Experimental native surfaces…** to open a separat
 numeric measurement window. Choose the structural reference, outer scalp NPZ
 and pial NPZ, then enter a point on the selected source mesh in NIfTI RAS+
 world mm. Both endpoints and the full 3D distance appear in this window.
+**Inspect pial alignment…** in the main window opens an independent inspection with a structural NIfTI and one registered pial NPZ. The same reference hash, transform code, role, bounds and triangle checks apply. Green segments show triangle intersections at the selected native voxel-center plane. Isolated point contacts have zero length; fully coplanar triangles are counted and omitted. The synthetic example uses a bipyramid. Anatomical registration requires independent evidence.
 The mask canvas continues to show its own session. Both viewers label the right/down voxel axes and preserve the physical aspect ratio of orthogonal in-plane axes, including oblique slices. For a sheared plane the legend flags the omitted skew. The rectangular voxel-grid display then approximates the geometry, while measurements still use the full affine.
 Orange and teal markers are world-orthogonal endpoint projections. Their signed
 distances use the inverse-affine plane normal, positive toward increasing slice

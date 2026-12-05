@@ -324,6 +324,34 @@ def demo(check):
                     root.update()
                     subprocess.run(["import", "-window", str(tracks.root.winfo_id()), "four-origin-tracks.png"],
                                    env=env, check=True, timeout=15)
+                viewer.inspect_button.invoke()
+                inspect = viewer.inspection
+                inspect.demo.invoke()
+                for axis in range(3):
+                    inspect.plane.current(axis)
+                    inspect.plane.event_generate("<<ComboboxSelected>>")
+                    root.update()
+                    if not inspect.canvas.find_withtag("contour"):
+                        raise RuntimeError("Missing synthetic pial section")
+                inspect.slider.set(27)
+                root.update()
+                items = inspect.canvas.find_withtag("contour")
+                xy = np.array([inspect.canvas.coords(i) for i in items]).reshape(-1,2)
+                # Seven voxels above the equator halves both equatorial radii.
+                # 65x57 voxels at 1.5x1.25 mm fit a 465x340 raster.
+                w = round(340*(65*1.5)/(57*1.25))
+                np.testing.assert_allclose(np.ptp(xy,axis=0), [18*w/65,21*340/57], atol=1e-6)
+                inspect.slider.set(0)
+                root.update()
+                if inspect.canvas.find_withtag("contour") or "No intersection" not in inspect.status.get():
+                    raise RuntimeError("Empty slice retained a contour")
+                inspect.slider.set(23)
+                root.update()
+                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
+                    inspect.root.lift()
+                    root.update()
+                    subprocess.run(["import", "-window", str(inspect.root.winfo_id()), "pial-inspection.png"],
+                                   env=env, check=True, timeout=15)
             else:
                 root.mainloop()
         finally:

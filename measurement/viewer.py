@@ -21,7 +21,7 @@ if __package__:
     from .convert_freesurfer import convert
     from .registered_montage import read_montage, write_records
     from .volume_examples import NAMES, HEAD_POINTS, write_example
-    from .native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
+    from .native_surface import read_reference, read_surface, slice_segments, load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
@@ -30,7 +30,7 @@ else:  # Direct source-script entry point
     from convert_freesurfer import convert
     from registered_montage import read_montage, write_records
     from volume_examples import NAMES, HEAD_POINTS, write_example
-    from native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
+    from native_surface import read_reference, read_surface, slice_segments, load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
     from arc_demo import ArcDemo
     from nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 
@@ -320,6 +320,100 @@ def nested_head_surfaces():
         faces.append((a, b, north))
     unit = np.asarray(points)
     return (unit*[72, 88, 104], unit*[60, 72, 84]), faces
+
+
+class PialInspection:
+    def __init__(self, parent):
+        self.root = tk.Toplevel(parent)
+        self.root.title("Research · Pial alignment inspection")
+        self.volume = None
+        self.status = tk.StringVar(self.root, "Open a reference MRI and its registered pial NPZ.")
+        controls = ttk.Frame(self.root, padding=6)
+        controls.pack()
+        ttk.Button(controls,text="Open MRI and pial NPZ…",command=self.open).pack(side="left")
+        self.demo = ttk.Button(controls,text="Synthetic contour example",command=self.example)
+        self.demo.pack(side="left")
+        self.plane = ttk.Combobox(controls,state="readonly",width=17)
+        self.plane.pack(side="left")
+        self.plane.bind("<<ComboboxSelected>>", lambda _: self.change_plane())
+        self.slider = tk.Scale(self.root,from_=0,to=0,orient="horizontal",command=lambda _: self.draw())
+        self.slider.pack(fill="x")
+        self.canvas = tk.Canvas(self.root,width=480,height=340,bg="#18212a",highlightthickness=0)
+        self.canvas.pack()
+        ttk.Label(self.root,textvariable=self.status,padding=6).pack()
+
+    def open(self):
+        paths = []
+        for prompt in ("Select reference MRI (NIfTI)", "Select matched pial surface (NPZ)"):
+            path = filedialog.askopenfilename(title=prompt,parent=self.root)
+            if not path:
+                return
+            paths.append(path)
+        try:
+            self.load(*paths,"Registered pial NPZ")
+        except INPUT_ERRORS as error:
+            messagebox.showerror("Inspection load rejected",str(error),parent=self.root)
+
+    def load(self, reference, mesh, label):
+        volume, affine, code, digest = read_reference(reference)
+        inverse = np.linalg.inv(affine)
+        world = read_surface(mesh,"pial",digest,code,inverse,volume.shape)
+        voxels = nib.affines.apply_affine(inverse,world)
+        background = grayscale(volume)
+        self.volume, self.affine, self.triangles, self.label = background, affine, voxels, label
+        self.plane.configure(values=plane_names(affine))
+        self.plane.current(2)
+        self.change_plane()
+
+    def change_plane(self):
+        if self.volume is None:
+            return
+        count = self.volume.shape[self.plane.current()]
+        self.slider.configure(to=count-1)
+        self.slider.set(count//2)
+        self.draw()
+
+    def draw(self):
+        if self.volume is None:
+            return
+        self.canvas.delete("all")
+        u,v,axis = PLANES[self.plane.current()]
+        index = self.slider.get()
+        plane = self.volume.transpose(u,v,axis)[:,:,index]
+        (x,y,w,h),skew = slice_viewport(self.affine,(u,v),plane.shape,(480,340),square_if_skew=True)
+        nu,nv = plane.shape
+        xs = ((np.arange(w)+.5)*nu/w).astype(int)
+        ys = ((np.arange(h)+.5)*nv/h).astype(int)
+        pixels = plane[xs[None,:],ys[:,None]]
+        self.image = tk.PhotoImage(data=f"P5\n{w} {h}\n255\n".encode()+pixels.tobytes(),format="PPM")
+        self.canvas.create_image(x,y,anchor="nw",image=self.image)
+        segments,coplanar = slice_segments(self.triangles,axis,index)
+        for line in (segments[:,:,[u,v]]+.5)*[w/nu,h/nv]+[x,y]:
+            self.canvas.create_line(*line.ravel(),fill="#73ffdb",width=2,tags="contour")
+        note = "Pial intersection" if len(segments) else "No intersection segments"
+        self.status.set(f"{self.label} · {note} · +{'ijk'[u]} right, +{'ijk'[v]} down"
+                        + (" · skew omitted" if skew else "")
+                        + (f" · {coplanar} coplanar faces omitted" if coplanar else ""))
+
+    def example(self):
+        with TemporaryDirectory() as folder:
+            ref,mesh = Path(folder,"phantom.nii"),Path(folder,"pial.npz")
+            center = np.array([32,28,20])
+            radii = np.array([18,21,14])
+            grid = (np.indices((65,57,41)).T-center)/radii
+            intensity = 180*np.exp(-.8*np.linalg.norm(grid,axis=-1)**2)
+            affine = np.diag([-1.5,1.25,2.,1.])
+            affine[:3,3] = [48,-35,-40]
+            img = nib.Nifti1Image(intensity.T.astype("uint8"),affine)
+            img.header.set_xyzt_units("mm")
+            nib.save(img,ref)
+            ring = np.arange(32)*2*np.pi/32
+            unit = np.vstack((np.column_stack((np.cos(ring),np.sin(ring),np.zeros(32))),[0,0,-1],[0,0,1]))
+            faces = [(i,(i+1)%32,pole) for pole in (32,33) for i in range(32)]
+            np.savez(mesh,role="pial",space="NIfTI-RAS+-mm",xform_code=2,
+                     reference_sha256=hashlib.sha256(ref.read_bytes()).hexdigest(),
+                     vertices=nib.affines.apply_affine(affine,center+radii*unit),faces=faces)
+            self.load(ref,mesh,"Synthetic bipyramid")
 
 
 class SurfaceWindow:
@@ -718,6 +812,9 @@ class Viewer:
         self.montage_demo_button = ttk.Button(frame, text="Synthetic registered montage demo…",
                                                command=self.open_montage_demo)
         self.montage_demo_button.pack(anchor="w")
+        self.inspection = None
+        self.inspect_button = ttk.Button(frame,text="Inspect pial alignment…",command=self.open_inspection)
+        self.inspect_button.pack(anchor="w")
         self.route_scene = None
         self.route_button = ttk.Button(frame, text="Synthetic 3D four-landmark tracks…", command=self.open_tracks)
         self.route_button.pack(anchor="w")
@@ -785,6 +882,11 @@ class Viewer:
         self.clear()
         if point:
             self.draw()
+
+    def open_inspection(self):
+        if self.inspection is None or not self.inspection.root.winfo_exists():
+            self.inspection = PialInspection(self.root)
+        self.inspection.root.lift()
 
     def open_tracks(self):
         if self.route_scene is None or not self.route_scene.root.winfo_exists():
