@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -83,11 +84,39 @@ class NativeWindowTest(unittest.TestCase):
             for role in ("pial","scalp"):
                 view.source.set(role)
                 view.point.set(" ".join(map(str,endpoints[role])))
+                self.assertTrue(view.export_button.instate(["disabled"]))
                 view.button.invoke()
+                output = Path(folder) / "native.csv"
+                with patch("viewer.filedialog.asksaveasfilename", return_value=str(output)):
+                    view.export_button.invoke()
+                with output.open(newline="") as stream:
+                    row, = csv.DictReader(stream)
+                target = "scalp" if role == "pial" else "pial"
+                self.assertEqual(row["source_role"], role)
+                self.assertEqual(row["target_role"], target)
+                self.assertEqual(row["world_frame"], "NIfTI-RAS+-mm")
+                self.assertEqual(row["xform_code"], "2")
+                self.assertEqual(row["reference_sha256"], digest)
+                self.assertEqual(row["projection_entered_x_mm"], "")
+                self.assertEqual(row["projection_displacement_mm"], "")
+                self.assertAlmostEqual(float(row["euclidean_distance_mm"]), 8)
+                for prefix, mesh in (("source", role), ("target", target)):
+                    raw = (Path(folder) / (mesh + ".npz")).read_bytes()
+                    self.assertEqual(row[prefix + "_mesh_sha256"], hashlib.sha256(raw).hexdigest())
+                    np.testing.assert_allclose([float(row[f"{prefix}_{a}_mm"]) for a in "xyz"], endpoints[mesh])
                 self.assertIn("8.000000 mm", view.result.get())
                 for xyz in endpoints.values():
                     self.assertIn(", ".join(f"{v:.6f}" for v in xyz), view.result.get())
-            before = (view.session, view.files.get(), view.point.get(), view.result.get())
+            valid = view.export_row
+            with patch("viewer.filedialog.askopenfilename", side_effect=[ref, ""]):
+                view.open()
+            self.assertIs(view.export_row, valid)
+            self.assertTrue(view.load([ref, scalp, pial], "fresh session"))
+            self.assertTrue(view.export_button.instate(["disabled"]))
+            view.point.set(" ".join(map(str,endpoints["scalp"])))
+            view.measure()
+            self.assertIsNotNone(view.export_row)
+            before = (view.session, view.files.get(), view.point.get())
             with np.load(pial) as data:
                 fields = dict(data)
             np.savez(pial, **(fields | {"reference_sha256": "mismatch"}))
@@ -95,7 +124,9 @@ class NativeWindowTest(unittest.TestCase):
                 view.open()
                 error.assert_called_once()
             self.assertIs(view.session, before[0])
-            self.assertEqual((view.files.get(), view.point.get(), view.result.get()), before[1:])
+            self.assertEqual((view.files.get(), view.point.get()), before[1:])
+            self.assertIsNone(view.export_row)
+            self.assertTrue(view.export_button.instate(["disabled"]))
             view.point.set("0 0 0")
             view.button.invoke()
             self.assertIn("off the source", view.result.get())
@@ -142,6 +173,12 @@ class NativeWindowTest(unittest.TestCase):
         view.preview.invoke()
         view.accept.invoke()
         np.testing.assert_allclose(view.endpoints[0], surface_point)
+        row = view.export_row
+        self.assertEqual(row["source_selection"], "accepted projection")
+        self.assertAlmostEqual(row["projection_displacement_mm"], 1)
+        np.testing.assert_allclose([row[f"projection_entered_{a}_mm"] for a in "xyz"],
+                                   list(map(float, entered.split())))
+
         self.assertIn("8.000000 mm", view.result.get())
         self.assertIn("on plane · 0 mm", view.offsets.get())
         self.assertNotIn("-0.000 mm", view.offsets.get())
