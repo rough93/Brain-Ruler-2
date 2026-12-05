@@ -388,11 +388,25 @@ class Viewer:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--structural", help="aligned orthogonal-grid NIfTI intensity volume")
-    parser.add_argument("--head", required=True)
-    parser.add_argument("--brain", required=True)
+    parser.add_argument("--synthetic-arcs", action="store_true", help="open the isolated synthetic scalp-map demo")
+    parser.add_argument("--head")
+    parser.add_argument("--brain")
     parser.add_argument("--from", dest="source", choices=("head", "brain"), default="head")
     parser.add_argument("--point", nargs=3, type=float)
     args = parser.parse_args()
+    if args.synthetic_arcs:
+        if any((args.head, args.brain, args.structural, args.point)):
+            parser.error("the synthetic scalp map uses only its built-in fixture")
+        if __package__:
+            from .arc_demo import ArcDemo
+        else:
+            from arc_demo import ArcDemo
+        root = tk.Tk()
+        ArcDemo(root)
+        root.mainloop()
+        return
+    if not args.head or not args.brain:
+        parser.error("measurement mode requires both --head and --brain")
     try:
         paths = (args.head, args.brain, args.structural)
         pair, background = load_files(*paths)

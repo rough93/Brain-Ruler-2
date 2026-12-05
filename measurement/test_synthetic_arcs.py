@@ -40,3 +40,30 @@ class SyntheticArcs(unittest.TestCase):
             invalid[i] = value
             with self.assertRaises(ValueError):
                 directed_arcs(*invalid)
+
+    def test_live_fixture_switch_and_clear(self):
+        import tkinter as tk
+        from arc_demo import ArcDemo
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        demo = ArcDemo(root)
+        root.update()
+        fixed = demo.target.copy()
+        for i, name in enumerate(demo.origins):
+            demo.selector.current(i)
+            demo.selector.event_generate("<<ComboboxSelected>>")
+            root.update()
+            first, second = [demo.map.coords(item) for item in demo.map.find_withtag("leg")]
+            np.testing.assert_allclose(first[:2], demo.project(demo.landmarks[name]))
+            self.assertEqual(first[-2:], second[:2])
+            np.testing.assert_allclose(second[-2:], demo.project(fixed))
+            self.assertEqual(demo.details.get().count(" cm"), 2)
+            np.testing.assert_array_equal(demo.target, fixed)
+        del demo.landmarks["inion"]
+        demo.draw()
+        self.assertFalse(demo.map.find_withtag("leg"))
+        self.assertIn("Route unavailable", demo.details.get())

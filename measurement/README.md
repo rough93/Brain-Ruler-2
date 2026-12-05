@@ -231,3 +231,10 @@ the provenance-linked pial reconstructions and verify the exterior scalp
 interface and coordinate transform against the same T1 before conversion.
 [Release](https://github.com/simnibs/example-dataset/releases/tag/v4.1) ·
 [SimNIBS coordinate conventions](https://simnibs.github.io/simnibs/build/html/documentation/coordinates.html)
+
+Launch the standalone synthetic map mode with
+`python measurement/viewer.py --synthetic-arcs`. **Start from** selects one of
+four cardinal landmarks on the 100 mm hemisphere. The superior projection
+shows each directed leg; the reported lengths follow the curved surface.
+Switching origins preserves the fixture's target XYZ. This mode uses only the
+built-in hemisphere and is unavailable for loaded MRI data.

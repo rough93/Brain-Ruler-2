@@ -22,6 +22,8 @@ only-include = [
     "measurement/native_surface.py",
     "measurement/nifti_measure.py",
     "measurement/viewer.py",
+    "measurement/arc_demo.py",
+    "measurement/synthetic_arcs.py",
 ]
 
 [tool.hatch.build.targets.wheel.sources]
