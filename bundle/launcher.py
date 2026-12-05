@@ -52,6 +52,64 @@ def check_montage(native, folder, capture=None):
         raise RuntimeError("Mismatched montage left stale results")
 
 
+def check_pial_pair(inspect, folder):
+    base = Path(folder,"synthetic-conversion")
+    root = base/"recon"
+    (root/"mri").mkdir(parents=True)
+    (root/"surf").mkdir()
+    orig = root/"mri"/"orig.mgz"
+    orig.write_bytes((base/"orig.mgz").read_bytes())
+    ref = base/"ref.nii"
+    footer = dict(head=[2,0,20],valid="1",filename="orig.mgz",volume=[10,12,14],
+                  voxelsize=[2,3,4],xras=[0,1,0],yras=[-1,0,0],zras=[0,0,1],cras=[12,3,36])
+    expected = {"left":np.array([[2,8,5],[5,8,9],[2,10,9]]),
+                "right":np.array([[3,2,3],[7,2,11],[3,5,11]])}
+    def write(side):
+        i,j,k = expected[side].T
+        xyz = np.column_stack((10-2*i,4*k-28,18-3*j))
+        filename = "lh.pial" if side == "left" else "rh.pial"
+        nib.freesurfer.write_geometry(str(root/"surf"/filename),xyz,np.array([[0,1,2]]),volume_info=footer)
+
+    def invoke():
+        with patch("tkinter.filedialog.askopenfilename",return_value=str(ref)), patch(
+                "tkinter.filedialog.askdirectory",return_value=str(root)):
+            inspect.fs_pair.invoke()
+            inspect.root.update()
+
+    for side in expected:
+        write(side)
+    invoke()
+    for side,vertices in expected.items():
+        np.testing.assert_allclose(inspect.triangles[side][0],vertices,atol=1e-6)
+        if len(inspect.canvas.find_withtag(side)) != 1:
+            raise RuntimeError("Missing hemisphere contour on axial slice")
+    previous = inspect.triangles
+    def reject():
+        with patch("tkinter.messagebox.showerror") as error:
+            invoke()
+            error.assert_called_once()
+        if inspect.triangles is not previous:
+            raise RuntimeError("Rejected hemisphere import changed the inspection")
+    right = root/"surf"/"rh.pial"
+    right.unlink()
+    reject()
+    right.write_bytes((root/"surf"/"lh.pial").read_bytes())
+    reject()
+    footer["cras"] = [11,3,36]
+    write("right")
+    reject()
+    footer["cras"] = [12,3,36]
+    write("right")
+    image = nib.load(ref)
+    shifted = image.affine.copy()
+    shifted[0,3] += 2
+    mismatch = nib.Nifti1Image(np.zeros(image.shape,np.uint8),shifted,image.header)
+    mismatch.set_sform(shifted,1)
+    ref = base/"mismatched.nii"
+    nib.save(mismatch,ref)
+    reject()
+
+
 def check_freesurfer(native, folder, capture=None):
     work = Path(folder, "synthetic-conversion")
     work.mkdir()
@@ -352,6 +410,7 @@ def demo(check):
                     root.update()
                     subprocess.run(["import", "-window", str(inspect.root.winfo_id()), "pial-inspection.png"],
                                    env=env, check=True, timeout=15)
+                check_pial_pair(inspect, folder)
             else:
                 root.mainloop()
         finally:
