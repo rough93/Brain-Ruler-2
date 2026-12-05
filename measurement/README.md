@@ -178,3 +178,56 @@ This axis describes mask geometry only; it provides no coil pose. The brain
 endpoint belongs to the supplied segmentation and has no pial-surface validation.
 For a slice pick, separate fields give the original canvas pixels, source slice
 index and screen-space snap distance. File paths and volume data are omitted.
+
+### Native scalp and pial triangles (CLI)
+
+From the checkout, run the following with a point on the selected source mesh
+in the structural image's NIfTI RAS+ world coordinates (mm). A wheel built from
+this revision provides the equivalent `brain-ruler-surfaces` command.
+
+```sh
+python -m measurement.native_surface --structural T1.nii.gz \
+  --pial pial.npz --scalp scalp.npz --from pial --point-mm X Y Z
+```
+
+Each input NPZ is an indexed triangle mesh. Its exporter must establish the
+surface role, registration, coordinate convention and units from the upstream
+surface provenance. With coordinates already in the structural image's world
+mm frame, write each surface with the following schema:
+
+```python
+np.savez(path, vertices=world_vertices_mm, faces=zero_based_triangle_indices,
+         role=role, space="NIfTI-RAS+-mm", reference_sha256=structural_file_digest,
+         xform_code=coded_structural_frame)
+```
+
+Use scalar strings for role (`pial` or `scalp`), space and lowercase SHA-256
+of the exact structural file bytes. The transform code is a scalar integer.
+Vertices are numeric N×3 and faces are integral M×3. Use the cortical
+gray-matter outer surface and the exterior skin surface. Keep both hemispheres
+when the intended target covers both. Apply any documented upstream transform
+once during export. If registration, units or boundary identity are unknown,
+the surface is ineligible.
+
+The importer matches both reference digests and transform codes against the
+coded T1, checks finite vertices and image extent, and rejects invalid indices
+and degenerate triangles. Digest and bounds checks cannot establish anatomical
+registration or detect incorrect upstream declarations. The source point must
+be within 0.000001 mm of a source triangle. The output gives the supplied
+source XYZ, exact nearest opposing triangle point in world mm, distance and
+zero-based target face index. Mesh completeness, topology and pial accuracy
+require independent review.
+
+**Ernie v4.1 inventory.** Under `m2m_ernie/surfaces/` the archive contains
+`lh.central.gii`, `lh.sphere.gii`, `lh.sphere.reg.gii` and their three
+right-hemisphere counterparts. It also contains `m2m_ernie/ernie.msh`, a head
+volume mesh. SimNIBS documents subject-space world mm relative to the original
+T1. The central cortical and spherical registration surfaces do not supply an
+explicit pial pair. The release mentions FreeSurfer-informed improvements to
+meshing, but ships no named Ernie pial GIFTIs or dedicated outer scalp surface.
+The CLI does not infer pial or outer scalp identity from a generic FEM tissue
+tag. No native Ernie endpoint pair was qualified. The next step is to obtain
+the provenance-linked pial reconstructions and verify the exterior scalp
+interface and coordinate transform against the same T1 before conversion.
+[Release](https://github.com/simnibs/example-dataset/releases/tag/v4.1) ·
+[SimNIBS coordinate conventions](https://simnibs.github.io/simnibs/build/html/documentation/coordinates.html)

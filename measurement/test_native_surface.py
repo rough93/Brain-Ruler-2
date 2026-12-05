@@ -1,0 +1,52 @@
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import nibabel as nib
+import numpy as np
+from scipy.optimize import minimize
+
+
+class NativeSurface(unittest.TestCase):
+    def test_cli_and_independent_reference(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            ref = folder / "ref.nii"
+            affine = np.array([[0, -3, 0, 12], [2, 0, 0, -15], [0, 0, -4, 9], [0, 0, 0, 1.]])
+            image = nib.Nifti1Image(np.zeros((9, 9, 9), np.uint8), affine)
+            image.header.set_xyzt_units("mm")
+            nib.save(image, ref)
+            fields = dict(space="NIfTI-RAS+-mm", reference_sha256=hashlib.sha256(ref.read_bytes()).hexdigest(),
+                          xform_code=2, faces=[[0, 1, 2]])
+            vertices = {}
+            command = [sys.executable, "-m", "measurement.native_surface", "--structural", str(ref)]
+            for role, k in (("pial", 2), ("scalp", 4)):
+                vertices[role] = nib.affines.apply_affine(affine, [[1, 1, k], [6, 1, k], [1, 5, k]])
+                path = folder / (role + ".npz")
+                np.savez(path, role=role, vertices=vertices[role], **fields)
+                command.extend(["--" + role, str(path)])
+            for source, target in (("scalp", "pial"), ("pial", "scalp")):
+                point = vertices[source].mean(axis=0)
+                args = command + ["--from", source, "--point-mm", *map(str, point)]
+                output = subprocess.check_output(args, text=True)
+                result = json.loads(output)
+                a, b, c = vertices[target]
+                def interpolate(uv):
+                    return a + uv[0]*(b-a) + uv[1]*(c-a)
+                ref_fit = minimize(lambda uv: np.sum((point-interpolate(uv))**2), [.2, .2],
+                                   bounds=[(0, 1)]*2, constraints=[dict(type="ineq", fun=lambda uv: 1-sum(uv))])
+                self.assertTrue(ref_fit.success)
+                np.testing.assert_allclose(result["closest_point_mm"], interpolate(ref_fit.x), atol=1e-5)
+                self.assertAlmostEqual(result["distance_mm"], 8)
+            for change, error in ((dict(reference_sha256="other"), "reference_sha256"),
+                                  (dict(xform_code=1), "xform_code"), (dict(space="unknown"), "space"),
+                                  (dict(faces=[[0, 1, 7]]), "indices"),
+                                  (dict(faces=[[1, 1, 2]]), "degenerate")):
+                np.savez(folder / "pial.npz", role="pial", vertices=vertices["pial"], **(fields | change))
+                run = subprocess.run(args, capture_output=True, text=True)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(error, run.stderr)

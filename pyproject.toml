@@ -12,12 +12,14 @@ dependencies = ["numpy>=1.24", "scipy>=1.10", "nibabel>=5"]
 [project.scripts]
 brain-ruler-measure = "brain_ruler.measure:main"
 brain-ruler-nifti = "brain_ruler.nifti_measure:main"
+brain-ruler-surfaces = "brain_ruler.native_surface:main"
 brain-ruler-viewer = "brain_ruler.viewer:main"
 
 [tool.hatch.build.targets.wheel]
 only-include = [
     "measurement/__init__.py",
     "measurement/measure.py",
+    "measurement/native_surface.py",
     "measurement/nifti_measure.py",
     "measurement/viewer.py",
 ]
