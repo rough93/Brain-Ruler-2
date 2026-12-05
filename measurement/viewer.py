@@ -16,11 +16,13 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
+    from .registered_montage import read_montage, write_records
     from .volume_examples import NAMES, HEAD_POINTS, write_example
     from .native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
+    from registered_montage import read_montage, write_records
     from volume_examples import NAMES, HEAD_POINTS, write_example
     from native_surface import load_surface_reference, measure_surfaces, propose_source, INPUT_ERRORS
     from arc_demo import ArcDemo
@@ -193,20 +195,89 @@ def export_measurement(view, title):
                                         defaultextension=".csv", filetypes=[("CSV", "*.csv")])
     if not path or row is not view.export_row:
         return
+    def write_row(stream):
+        writer = csv.DictWriter(stream, fieldnames=row.keys())
+        writer.writeheader()
+        writer.writerow(row)
+    save_csv(view.root, path, write_row)
+
+
+def save_csv(root, path, write):
     temporary = None
     try:
         with NamedTemporaryFile(mode="w", encoding="utf-8", newline="", delete=False,
                                 dir=Path(path).parent) as stream:
             temporary = Path(stream.name)
-            writer = csv.DictWriter(stream, fieldnames=row.keys())
-            writer.writeheader()
-            writer.writerow(row)
+            write(stream)
         temporary.replace(path)
     except OSError as error:
-        messagebox.showerror("Could not export measurement", str(error), parent=view.root)
+        messagebox.showerror("Could not export measurement", str(error), parent=root)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+class MontageWindow:
+    def __init__(self, root, native):
+        self.root = root
+        self.native = native
+        self.records = None
+        root.title("Registered EEG montage · Research geometry")
+        panel = ttk.Frame(root, padding=12)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text=native.files.get()).pack(anchor="w")
+        ttk.Label(panel, text="Registered scalp locations → declared pial mesh · NIfTI RAS+ mm").pack(anchor="w")
+        actions = ttk.Frame(panel)
+        actions.pack(anchor="w", pady=6)
+        ttk.Button(actions, text="Open registered montage JSON…", command=self.open).pack(side="left")
+        self.export_button = ttk.Button(actions, text="Export all rows CSV…", command=self.export)
+        self.export_button.pack(side="left")
+        self.export_button.state(["disabled"])
+        self.status = tk.StringVar(root, "Choose a montage registered to this structural reference.")
+        ttk.Label(panel, textvariable=self.status, wraplength=650).pack(anchor="w")
+        columns = ("Electrode", "Status", "Distance (mm)", "Reason")
+        table = ttk.Frame(panel)
+        table.pack(fill="both", expand=True)
+        self.table = ttk.Treeview(table, columns=columns, show="headings", height=10)
+        for column, width in zip(columns, (110, 85, 110, 350)):
+            self.table.heading(column, text=column)
+            self.table.column(column, width=width, anchor="w")
+        scroll = ttk.Scrollbar(table, command=self.table.yview)
+        self.table.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.table.pack(fill="both", expand=True)
+
+    def open(self):
+        path = filedialog.askopenfilename(parent=self.root, title="Open registered montage",
+                                          filetypes=[("Montage JSON", "*.json")])
+        if not path:
+            return
+        self.records = None
+        self.export_button.state(["disabled"])
+        self.table.delete(*self.table.get_children())
+        hashes = self.native.mesh_hashes
+        try:
+            records = read_montage(path, self.native.session, hashes["scalp"], hashes["pial"])
+        except INPUT_ERRORS + (AttributeError, OverflowError) as error:
+            self.status.set(f"Montage rejected · {error}")
+            return
+        self.records = records
+        valid = sum(row["valid"] for row in records)
+        self.status.set(f"{Path(path).name} · {valid} accepted · {len(records)-valid} rejected")
+        for row in records:
+            distance = f"{row['distance_mm']:.4f}" if row["valid"] else ""
+            self.table.insert("", "end", values=(row["label"], "Accepted" if row["valid"] else "Rejected",
+                                                  distance, row["reason"]))
+        self.export_button.state(["!disabled"])
+
+    def export(self):
+        records = self.records
+        if records is None:
+            return
+        path = filedialog.asksaveasfilename(parent=self.root, title="Export registered montage CSV",
+                                            defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+        if path and self.root.winfo_exists() and self.records is records:
+            save_csv(self.root, path, lambda stream: write_records(stream, records))
 
 
 class SurfaceWindow:
@@ -224,6 +295,10 @@ class SurfaceWindow:
         self.point = tk.StringVar(root)
         self.result = tk.StringVar(root)
         ttk.Button(panel, text="Open reference and meshes…", command=self.open).pack(anchor="w")
+        self.montage_window = None
+        self.montage_button = ttk.Button(panel, text="Registered EEG montage…", command=self.open_montage)
+        self.montage_button.pack(anchor="w")
+        self.montage_button.state(["disabled"])
         self.example_button = ttk.Button(panel, text="Open synthetic 8 mm example", command=self.example)
         self.example_button.pack(anchor="w")
         ttk.Label(panel, textvariable=self.files, justify="left").pack(anchor="w")
@@ -285,7 +360,15 @@ class SurfaceWindow:
         labels = ("Reference", "Scalp", "Pial")
         self.load(paths, "\n".join(f"{role}: {Path(path).name}" for role, path in zip(labels, paths)))
 
+    def open_montage(self):
+        if self.montage_window is None or not self.montage_window.winfo_exists():
+            self.montage_window = tk.Toplevel(self.root)
+            self.montage = MontageWindow(self.montage_window, self)
+        self.montage_window.lift()
+
     def load(self, paths, label):
+        if self.montage_window is not None and self.montage_window.winfo_exists():
+            self.montage_window.destroy()
         try:
             mesh_bytes = [Path(path).read_bytes() for path in paths[1:]]
             session, volume, affine = load_surface_reference(paths[0], *(io.BytesIO(raw) for raw in mesh_bytes))
@@ -296,6 +379,7 @@ class SurfaceWindow:
             self.clear_result()
             messagebox.showerror("Surface selection rejected", str(error), parent=self.root)
             return False
+        self.montage_button.state(["!disabled"])
         self.mesh_hashes = hashes
         self.session, self.background = session, background
         self.affine = affine
