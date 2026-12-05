@@ -160,6 +160,20 @@ def measurement_row(result, world, affines):
     return row
 
 
+def slice_viewport(affine, axes, shape, canvas, margin=0, *, square_if_skew=False):
+    """Fit the two native voxel axes to the raster; detect omitted in-plane skew."""
+    basis = affine[:3, list(axes)]
+    spacing = np.linalg.norm(basis, axis=0)
+    cosine = np.dot(basis[:, 0] / spacing[0], basis[:, 1] / spacing[1])
+    skew = abs(cosine) > 1e-6
+    # Keep each viewer's previous rectangular approximation for sheared planes.
+    extent = np.asarray(shape) * (1 if skew and square_if_skew else spacing)
+    scale = min((np.asarray(canvas) - 2 * margin) / extent)
+    w, h = (max(1, round(length * scale)) for length in extent)
+    left, top = (canvas[0] - w) // 2, (canvas[1] - h) // 2
+    return (left, top, w, h), skew
+
+
 def project_world(points, inverse, axis, index):
     """Orthogonally project in world mm; positive distance means increasing slice index."""
     gradient = inverse[axis, :3]
@@ -246,6 +260,7 @@ class SurfaceWindow:
             messagebox.showerror("Surface selection rejected", str(error), parent=self.root)
             return False
         self.session, self.background = session, background
+        self.affine = affine
         self.inverse = np.linalg.inv(affine)
         self.plane.configure(values=plane_names(affine))
         self.plane.current(2)
@@ -343,15 +358,16 @@ class SurfaceWindow:
         index = int(np.clip(self.slice_index.get(), 0, self.background.shape[axis]-1))
         plane = self.background.transpose(u,v,axis)[:,:,index]
         nu, nv = plane.shape
-        scale = min(320/nu, 240/nv)
-        w,h = max(1,round(scale*nu)), max(1,round(scale*nv))
-        left,top = (320-w)//2,(240-h)//2
+        (left, top, w, h), skew = slice_viewport(
+            self.affine, (u, v), plane.shape, (320, 240), square_if_skew=True)
         xs = ((np.arange(w)+.5)*nu/w).astype(int)
         ys = ((np.arange(h)+.5)*nv/h).astype(int)
         pixels = plane[xs[None,:],ys[:,None]]
         self.image = tk.PhotoImage(data=f"P5\n{w} {h}\n255\n".encode()+pixels.tobytes(), format="PPM")
         self.canvas.create_image(left,top,anchor="nw",image=self.image)
         text = f"Voxel grid · +{'ijk'[u]} right, +{'ijk'[v]} down · {'ijk'[axis]} = {index}"
+        if skew:
+            text += " · skew not displayed"
         if self.endpoints is not None:
             positions, offsets = project_world(self.endpoints, self.inverse, axis, index)
             for pos, delta, label, color, r in zip(positions, offsets, ("Source","Target"),
@@ -612,14 +628,14 @@ class Viewer:
         k = self.k.get()
         u, v, axis = self.axes
         legend = f"+{'ijk'[u]} right · +{'ijk'[v]} down · {'ijk'[axis]} = {k}"
-        self.orientation.set(legend)
         rgb = slice_rgb(self.pair[0], k, self.background, self.axes)
         ni, nj = rgb.shape[:2]
-        di, dj = nib.affines.voxel_sizes(self.pair[1]["head"])[[u, v]]
-        scale = min(380 / (ni * di), 300 / (nj * dj))
-        w, h = max(1, round(ni * di * scale)), max(1, round(nj * dj * scale))
-        left, top = (400 - w) / 2, (320 - h) / 2
-        self.viewport = (left, top, w, h)
+        self.viewport, skew = slice_viewport(
+            self.pair[1]["head"], (u, v), (ni, nj), (400, 320), margin=10)
+        left, top, w, h = self.viewport
+        if skew:
+            legend += " · voxel grid, skew not displayed"
+        self.orientation.set(legend)
         xs = np.minimum(((np.arange(w) + .5) * ni / w).astype(int), ni - 1)
         ys = np.minimum(((np.arange(h) + .5) * nj / h).astype(int), nj - 1)
         pixels = rgb[xs[None, :], ys[:, None]]
