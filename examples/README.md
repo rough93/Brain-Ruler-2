@@ -86,3 +86,36 @@ public S3 host (403). All three requests transferred zero bytes. The grid above
 comes from template metadata; the NIfTI headers, actual checksums, mask
 containment and crop status remain unchecked. No CLI or viewer measurement
 is reported for this distribution.
+
+### Validate a locally supplied atlas
+
+McGill lists the **original 1998 Colin27** NIfTI (24 MB), an average of 27 T1
+acquisitions of one person, and **MNI305** (4.8 MB). Each entry lists head and
+brain masks. Both permit use, copying, modification and distribution with the
+copyright notice retained. Preserve the supplied notice and warranty terms.
+Credit Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological
+Institute, McGill University, copyright 1993–2009. Both download links use the
+previously denied McGill package host. Neither archive was fetched or inspected
+in this pass. [Official catalogue, terms and downloads](https://www.mcgill.ca/bic/neuroinformatics/brain-atlases-human#MNI_Colin27)
+
+From the checkout with viewer dependencies installed, run against the three
+unmodified, single-file NIfTIs. The command uses the viewer import path without
+opening a window. It prints JSON and exits nonzero on failure.
+
+```sh
+python -m examples.validate_local --head head.nii.gz --brain brain.nii.gz --structural t1.nii.gz
+python -m unittest examples.test_validate_local
+```
+
+The report records SHA-256 for the supplied file bytes, header units, affine
+(in the reported unit), transform codes and dimensions. The import checks the
+grids, containment and head clearance on all six image faces. Edge clearance
+alone cannot establish complete anatomical coverage. For each direction the
+probe is a face centre on the maximum occupied i plane. An independent check
+projects the source onto every target voxel-face rectangle on an orthogonal
+grid and compares the minimum distance and endpoint, accepting tied minima.
+World coordinates and distances use mm. On the rotated synthetic boxes both
+directions measured 4 mm, with endpoint discrepancies below 1e-12 mm. A
+cropped fixture failed before measurement. Two probes check numerical agreement
+on the supplied segmentation. Anatomical coverage needs visual review, and a
+whole-brain boundary supplies no pial reference. Four-origin routes remain gated.
