@@ -15,7 +15,7 @@ origins, a fixed target and two directed arc lengths. It uses only its fixture.
 
 The experimental native-surface window and optional Python CLI accept registered
 scalp and pial triangles.
-**Registered EEG montage…** measures already registered, labeled scalp coordinates and exports accepted and rejected rows. Its tests use synthetic geometry; real pial qualification is pending. Automatic EEG placement, real-person scalp routes and clinical navigation are outside the
+**Synthetic registered montage demo…** opens a generated example with one accepted 8 mm measurement and one off-surface rejection. **Registered EEG montage…** measures already registered, labeled scalp coordinates and exports accepted and rejected rows. Its tests use synthetic geometry; real pial qualification is pending. Automatic EEG placement, real-person scalp routes and clinical navigation are outside the
 preview. The instructions below describe the existing MATLAB program.
 [Preview instructions](measurement/README.md) · [Ernie qualification](examples/simnibs-v4.1.md)
 

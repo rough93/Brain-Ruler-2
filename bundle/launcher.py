@@ -10,7 +10,7 @@ from pathlib import Path
 import tkinter as tk
 from unittest.mock import patch
 
-from brain_ruler.viewer import Viewer, load_files, main
+from brain_ruler.viewer import Viewer, load_files, main, synthetic_montage
 from brain_ruler.volume_examples import write_example
 
 
@@ -19,13 +19,7 @@ def check_montage(native, folder, capture=None):
     window = native.montage
     window.root.update()
     _, reference, code = native.session
-    point = [40., 4.6, 60.2]  # synthetic scalp at voxel (15,14,10)
-    doc = dict(space="NIfTI-RAS+-mm", reference_sha256=reference, xform_code=code,
-               registration_provenance="Synthetic fixture in its generated structural frame",
-               midsagittal_plane=dict(point_mm=point, right_unit_normal=[1,0,0]),
-               electrodes=[dict(label="Synthetic A", side="midline", xyz_mm=point, position_uncertainty_mm=.1),
-                           dict(label="Synthetic B", side="midline", xyz_mm=[40.,4.6,61.2],
-                                position_uncertainty_mm=.1)])
+    doc = synthetic_montage(reference, code)
     path = Path(folder, "synthetic-montage.json")
     path.write_text(json.dumps(doc))
     with patch("tkinter.filedialog.askopenfilename", return_value=str(path)):
@@ -165,6 +159,20 @@ def demo(check):
                     subprocess.run(["import", "-window", str(viewer.surface_window.winfo_id()),
                                     "native-surface-example.png"], env=env, check=True, timeout=15)
                 check_montage(native, folder)
+                viewer.montage_demo_button.invoke()
+                root.update()
+                window = viewer.montage_demo.montage
+                rows = window.table.get_children()
+                if (not window.root.winfo_ismapped() or len(rows) != 2
+                        or window.table.set(rows[0], "Distance (mm)") != "8.0000"
+                        or window.table.set(rows[1], "Status") != "Rejected"
+                        or native.montage.records is not None):
+                    raise RuntimeError("One-click synthetic montage demo failed")
+                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
+                    window.root.lift()
+                    root.update()
+                    subprocess.run(["import", "-window", str(window.root.winfo_id()),
+                                    "synthetic-montage-demo.png"], env=env, check=True, timeout=15)
             else:
                 root.mainloop()
         finally:
