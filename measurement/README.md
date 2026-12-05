@@ -179,7 +179,14 @@ endpoint belongs to the supplied segmentation and has no pial-surface validation
 For a slice pick, separate fields give the original canvas pixels, source slice
 index and screen-space snap distance. File paths and volume data are omitted.
 
-### Native scalp and pial triangles (CLI)
+### Native scalp and pial triangles (experimental window and CLI)
+
+In the mask viewer, select **Experimental native surfaces…** to open a separate
+numeric measurement window. Choose the structural reference, outer scalp NPZ
+and pial NPZ, then enter a point on the selected source mesh in NIfTI RAS+
+world mm. Both endpoints and the full 3D distance appear in this window.
+The mask canvas continues to show its own session. Surface overlays and
+real pial qualification remain pending.
 
 From the checkout, run the following with a point on the selected source mesh
 in the structural image's NIfTI RAS+ world coordinates (mm). A wheel built from

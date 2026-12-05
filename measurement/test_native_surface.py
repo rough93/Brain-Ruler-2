@@ -50,3 +50,52 @@ class NativeSurface(unittest.TestCase):
                 run = subprocess.run(args, capture_output=True, text=True)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn(error, run.stderr)
+
+
+class NativeWindowTest(unittest.TestCase):
+    def test_tilted_pair_and_atomic_rejection(self):
+        import tkinter as tk
+        from unittest.mock import patch
+        from viewer import SurfaceWindow
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        view = SurfaceWindow(root)
+        root.update()
+        with tempfile.TemporaryDirectory() as folder:
+            ref, scalp, pial = [Path(folder)/n for n in ("ref.nii", "scalp.npz", "pial.npz")]
+            affine = np.array([[2,0,0,10],[0,2.4,-2.4,-5],[0,1.8,3.2,3],[0,0,0,1.]])
+            image = nib.Nifti1Image(np.zeros((9,9,9), np.uint8), affine)
+            image.header.set_xyzt_units("mm")
+            nib.save(image, ref)
+            digest = hashlib.sha256(ref.read_bytes()).hexdigest()
+            endpoints = {}
+            for path, k in ((scalp,4),(pial,2)):
+                coords = nib.affines.apply_affine(affine, [[1,1,k],[5,1,k],[1,5,k]])
+                endpoints[path.stem] = coords.mean(axis=0)
+                np.savez(path, role=path.stem, vertices=coords, faces=[[0,1,2]],
+                         reference_sha256=digest, space="NIfTI-RAS+-mm", xform_code=2)
+            with patch("viewer.filedialog.askopenfilename", side_effect=[ref,scalp,pial]):
+                view.open()
+            for role in ("pial","scalp"):
+                view.source.set(role)
+                view.point.set(" ".join(map(str,endpoints[role])))
+                view.button.invoke()
+                self.assertIn("8.000000 mm", view.result.get())
+                for xyz in endpoints.values():
+                    self.assertIn(", ".join(f"{v:.6f}" for v in xyz), view.result.get())
+            before = (view.session, view.files.get(), view.point.get(), view.result.get())
+            with np.load(pial) as data:
+                fields = dict(data)
+            np.savez(pial, **(fields | {"reference_sha256": "mismatch"}))
+            with patch("viewer.filedialog.askopenfilename", side_effect=[ref,scalp,pial]), patch("viewer.messagebox.showerror") as error:
+                view.open()
+                error.assert_called_once()
+            self.assertIs(view.session, before[0])
+            self.assertEqual((view.files.get(), view.point.get(), view.result.get()), before[1:])
+            view.point.set("0 0 0")
+            view.button.invoke()
+            self.assertIn("off the source", view.result.get())

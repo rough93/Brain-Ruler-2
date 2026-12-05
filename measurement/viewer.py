@@ -15,10 +15,12 @@ from scipy.ndimage import binary_erosion
 
 if __package__:
     from .volume_examples import NAMES, HEAD_POINTS, write_example
+    from .native_surface import load_surfaces, measure_surfaces, INPUT_ERRORS
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
     from volume_examples import NAMES, HEAD_POINTS, write_example
+    from native_surface import load_surfaces, measure_surfaces, INPUT_ERRORS
     from arc_demo import ArcDemo
     from nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 
@@ -153,6 +155,70 @@ def measurement_row(result, world, affines):
     return row
 
 
+class SurfaceWindow:
+    def __init__(self, root):
+        self.root = root
+        root.title("Experimental · Native surface measurement")
+        panel = ttk.Frame(root, padding=12)
+        panel.pack()
+        self.session = None
+        self.files = tk.StringVar(root, "Select a structural reference and two native meshes.")
+        self.source = tk.StringVar(root, "scalp")
+        self.point = tk.StringVar(root)
+        self.result = tk.StringVar(root)
+        ttk.Button(panel, text="Open reference and meshes…", command=self.open).pack(anchor="w")
+        ttk.Label(panel, textvariable=self.files, justify="left").pack(anchor="w")
+        ttk.Label(panel, text="Source surface").pack(anchor="w", pady=(8, 0))
+        ttk.Combobox(panel, textvariable=self.source, values=("scalp", "pial"),
+                     state="readonly").pack(anchor="w")
+        ttk.Label(panel, text="Source XYZ on mesh · NIfTI RAS+ world mm").pack(anchor="w", pady=(8, 0))
+        entry = ttk.Entry(panel, textvariable=self.point, width=42)
+        entry.pack(anchor="w")
+        self.button = ttk.Button(panel, text="Measure", command=self.measure)
+        self.button.pack(anchor="w", pady=5)
+        self.button.state(["disabled"])
+        ttk.Label(panel, textvariable=self.result, justify="left").pack(anchor="w")
+        entry.bind("<Return>", lambda _: self.measure())
+        for variable in (self.point, self.source):
+            variable.trace_add("write", lambda *_: self.result.set(""))
+
+    def open(self):
+        paths = []
+        for role, pattern in (("Structural reference", ("*.nii", "*.nii.gz")),
+                              ("Outer scalp", "*.npz"), ("Pial", "*.npz")):
+            path = filedialog.askopenfilename(parent=self.root, title=role,
+                                              filetypes=[(role, pattern)])
+            if not path:
+                return
+            paths.append(path)
+        try:
+            session = load_surfaces(*paths)
+        except INPUT_ERRORS as error:
+            messagebox.showerror("Surface selection rejected", str(error), parent=self.root)
+            return
+        self.session = session
+        self.point.set("")
+        labels = ("Reference", "Scalp", "Pial")
+        self.files.set("\n".join(f"{role}: {Path(path).name}" for role, path in zip(labels, paths)))
+        self.button.state(["!disabled"])
+
+    def measure(self):
+        if self.session is None:
+            return
+        try:
+            point = [float(v) for v in self.point.get().split()]
+            if len(point) != 3 or not np.isfinite(point).all():
+                raise ValueError("Enter three finite world XYZ coordinates in mm.")
+            result = measure_surfaces(self.session, self.source.get(), point)
+        except ValueError as error:
+            self.result.set(str(error))
+            return
+        lines = [f"3D distance {result['distance_mm']:.6f} mm"]
+        for role, xyz in ((result["source"], point), (result["target"], result["closest_point_mm"])):
+            lines.append(f"{role.title()} XYZ (mm)   " + ", ".join(f"{v:.6f}" for v in xyz))
+        self.result.set("\n".join(lines))
+
+
 class Viewer:
     def __init__(self, root, pair, source, point, background=None, paths=None, example=None):
         self.root = root
@@ -169,6 +235,8 @@ class Viewer:
         ttk.Button(files, text="Open masks…", command=self.open_files).pack(side="left")
         self.include_structural = tk.BooleanVar(value=False)
         ttk.Checkbutton(files, text="Include structural image", variable=self.include_structural).pack(side="left")
+        self.surface_window = None
+        ttk.Button(frame, text="Experimental native surfaces…", command=self.open_surfaces).pack(anchor="w")
         self.demo_window = None
         self.demo_button = ttk.Button(files, text="Synthetic landmark demo…", command=self.open_demo)
         self.demo_button.pack(side="left", padx=4)
@@ -227,6 +295,12 @@ class Viewer:
         self.clear()
         if point:
             self.draw()
+
+    def open_surfaces(self):
+        if self.surface_window is None or not self.surface_window.winfo_exists():
+            self.surface_window = tk.Toplevel(self.root)
+            SurfaceWindow(self.surface_window)
+        self.surface_window.lift()
 
     def open_demo(self):
         if self.demo_window is None or not self.demo_window.winfo_exists():

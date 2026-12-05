@@ -7,8 +7,15 @@ from zipfile import BadZipFile
 import nibabel as nib
 import numpy as np
 
-from .measure import measure
-from .nifti_measure import load_volume
+if __package__:
+    from .measure import measure
+    from .nifti_measure import load_volume
+else:
+    from measure import measure
+    from nifti_measure import load_volume
+
+INPUT_ERRORS = (OSError, ValueError, TypeError, EOFError, KeyError, BadZipFile,
+                nib.filebasedimages.ImageFileError, nib.spatialimages.HeaderDataError)
 
 
 def read_surface(path, role, digest, code, inverse, shape):
@@ -34,7 +41,34 @@ def read_surface(path, role, digest, code, inverse, shape):
     voxels = nib.affines.apply_affine(inverse, verts)
     if np.any(voxels < -0.500001) or np.any(voxels > np.asarray(shape) - 0.499999):
         raise ValueError(f"{role}: vertex outside reference image")
-    return verts[faces]
+    triangles = verts[faces].astype(float, copy=False)
+    a, b, c = triangles.transpose(1, 0, 2)
+    if np.any(np.all(np.cross(b-a, c-a) == 0, axis=1)):
+        raise ValueError(f"{role}: degenerate triangle")
+    return triangles
+
+
+def load_surfaces(structural, scalp, pial):
+    volume, affine, code = load_volume(structural)
+    hashed = hashlib.sha256()
+    with open(structural, "rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            hashed.update(block)
+    digest = hashed.hexdigest()
+    inverse = np.linalg.inv(affine)
+    meshes = {role: read_surface(path, role, digest, code, inverse, volume.shape)
+              for role, path in (("scalp", scalp), ("pial", pial))}
+    return meshes, digest, code
+
+
+def measure_surfaces(session, source, point):
+    meshes, digest, code = session
+    target = {"pial": "scalp", "scalp": "pial"}[source]
+    if measure(point, meshes[source], np.eye(4))["distance_mm"] > 1e-6:
+        raise ValueError("selected point is off the source surface")
+    result = measure(point, meshes[target], np.eye(4))
+    return dict(source=source, target=target, source_xyz_mm=list(point), space="NIfTI-RAS+-mm",
+                reference_sha256=digest, xform_code=code, **result)
 
 
 def main():
@@ -45,23 +79,9 @@ def main():
     parser.add_argument("--point-mm", type=float, nargs=3, required=True)
     args = parser.parse_args()
     try:
-        volume, affine, code = load_volume(args.structural)
-        with open(args.structural, "rb") as stream:
-            hashed = hashlib.sha256()
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                hashed.update(block)
-        target = "scalp" if args.source == "pial" else "pial"
-        for role in (args.source, target):
-            triangles = read_surface(getattr(args, role), role, hashed.hexdigest(), code,
-                                     np.linalg.inv(affine), volume.shape)
-            result = measure(args.point_mm, triangles, np.eye(4))
-            if role == args.source and result["distance_mm"] > 1e-6:
-                raise ValueError("selected point is off the source surface")
-        print(json.dumps(dict(source=args.source, target=target, source_xyz_mm=args.point_mm,
-                              space="NIfTI-RAS+-mm", reference_sha256=hashed.hexdigest(),
-                              xform_code=code, **result), allow_nan=False))
-    except (OSError, ValueError, TypeError, EOFError, KeyError, BadZipFile,
-            nib.filebasedimages.ImageFileError, nib.spatialimages.HeaderDataError) as error:
+        session = load_surfaces(args.structural, args.scalp, args.pial)
+        print(json.dumps(measure_surfaces(session, args.source, args.point_mm), allow_nan=False))
+    except INPUT_ERRORS as error:
         parser.error(str(error))
 
 
