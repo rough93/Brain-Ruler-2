@@ -48,7 +48,7 @@ def read_surface(path, role, digest, code, inverse, shape):
     return triangles
 
 
-def load_surfaces(structural, scalp, pial):
+def load_surface_reference(structural, scalp, pial):
     volume, affine, code = load_volume(structural)
     hashed = hashlib.sha256()
     with open(structural, "rb") as stream:
@@ -58,7 +58,11 @@ def load_surfaces(structural, scalp, pial):
     inverse = np.linalg.inv(affine)
     meshes = {role: read_surface(path, role, digest, code, inverse, volume.shape)
               for role, path in (("scalp", scalp), ("pial", pial))}
-    return meshes, digest, code
+    return (meshes, digest, code), volume, affine
+
+
+def load_surfaces(structural, scalp, pial):
+    return load_surface_reference(structural, scalp, pial)[0]
 
 
 def measure_surfaces(session, source, point):

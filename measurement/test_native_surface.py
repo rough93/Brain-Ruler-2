@@ -99,3 +99,12 @@ class NativeWindowTest(unittest.TestCase):
             view.point.set("0 0 0")
             view.button.invoke()
             self.assertIn("off the source", view.result.get())
+
+    def test_sheared_plane_projection(self):
+        from viewer import project_world, plane_names
+        affine = np.array([[2,0,1,3],[0,3,0,5],[0,0,4,7],[0,0,0,1.]])
+        points = nib.affines.apply_affine(affine, [[2,3,5],[4,3,1]])
+        ijk, distances = project_world(points, np.linalg.inv(affine), 2, 3)
+        np.testing.assert_allclose(distances, [8,-8])
+        np.testing.assert_allclose(ijk, [[3,3,3],[3,3,3]])
+        self.assertIn("Oblique", plane_names(affine)[0])

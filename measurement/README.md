@@ -185,8 +185,12 @@ In the mask viewer, select **Experimental native surfaces…** to open a separat
 numeric measurement window. Choose the structural reference, outer scalp NPZ
 and pial NPZ, then enter a point on the selected source mesh in NIfTI RAS+
 world mm. Both endpoints and the full 3D distance appear in this window.
-The mask canvas continues to show its own session. Surface overlays and
-real pial qualification remain pending.
+The mask canvas continues to show its own session. The reference slice uses a native voxel grid, with right/down axes labeled.
+Orange and teal markers are world-orthogonal endpoint projections. Their signed
+distances use the inverse-affine plane normal, positive toward increasing slice
+index. Center controls select the nearest slice. Use **Open synthetic 8 mm
+example** for a tilted anisotropic reference and parallel triangle pair.
+Mesh contours, native CSV and real pial qualification remain pending.
 
 From the checkout, run the following with a point on the selected source mesh
 in the structural image's NIfTI RAS+ world coordinates (mm). A wheel built from

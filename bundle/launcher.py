@@ -76,6 +76,28 @@ def demo(check):
                     root.update()
                     subprocess.run(["import", "-window", str(root.winfo_id()),
                                     "synthetic-preview.png"], env=env, check=True, timeout=15)
+                viewer.open_surfaces()
+                native = viewer.native
+                native.example_button.invoke()
+                root.update()
+                for role, source_k, target_k in (("scalp", 10, 8), ("pial", 8, 10)):
+                    if role == "pial":
+                        reverse = native.endpoints[1].copy()
+                        native.source.set(role)
+                        native.point.set(" ".join(map(str, reverse)))
+                        native.button.invoke()
+                    if ("8.000000 mm" not in native.result.get() or
+                            native.slice_index.get() != source_k or len(native.canvas.find_withtag("endpoint")) != 2):
+                        raise RuntimeError(f"Native example failed from {role}")
+                    native.center(1)
+                    if native.slice_index.get() != target_k:
+                        raise RuntimeError("Native target centering failed")
+                native.plane.current(1)
+                native.change_plane()
+                root.update()
+                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
+                    subprocess.run(["import", "-window", str(viewer.surface_window.winfo_id()),
+                                    "native-surface-example.png"], env=env, check=True, timeout=15)
             else:
                 root.mainloop()
         finally:

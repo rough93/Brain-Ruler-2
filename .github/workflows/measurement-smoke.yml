@@ -118,5 +118,6 @@ jobs:
           path: |
             ${{ runner.temp }}/synthetic-preview.png
             ${{ runner.temp }}/synthetic-landmark-map.png
+            ${{ runner.temp }}/native-surface-example.png
           if-no-files-found: error
           retention-days: 3
