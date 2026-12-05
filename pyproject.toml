@@ -22,6 +22,7 @@ only-include = [
     "measurement/native_surface.py",
     "measurement/nifti_measure.py",
     "measurement/viewer.py",
+    "measurement/volume_examples.py",
     "measurement/arc_demo.py",
     "measurement/synthetic_arcs.py",
 ]

@@ -227,3 +227,47 @@ class PlaneNavigation(unittest.TestCase):
         self.assertEqual(view.export_row["click_fixed_axis"], "j")
         self.assertEqual(view.export_row["click_slice_index"], 4)
         self.assertEqual(view.export_row["click_slice_k"], "")
+
+
+class NamedExamples(unittest.TestCase):
+    def test_switch_measure_export_and_open(self):
+        import csv
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import tkinter as tk
+        from unittest.mock import patch
+        from viewer import Viewer, load_files
+        from volume_examples import write_example
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        with TemporaryDirectory() as tmp:
+            paths = write_example(Path(tmp) / "inputs", "Nested Boxes")
+            pair, bg = load_files(*paths)
+            viewer = Viewer(root, pair, "head", [.5, 4, 4], bg, paths, example="Nested Boxes")
+            cases = [("Rotated Slabs", 6, "4.5 5 4", 6),
+                     ("Head Phantom", 4, "41.5 30 28", np.sqrt(9.25)),
+                     ("Nested Boxes", 4, "2.5 4 4", 4)]
+            for name, forward, brain_point, reverse in cases:
+                viewer.open_example(name)
+                self.assertEqual(viewer.files.get(), f"Synthetic volume · {name}")
+                self.assertAlmostEqual(viewer.export_row["euclidean_distance_mm"], forward)
+                viewer.source.set("brain")
+                viewer.point.set(brain_point)
+                viewer.draw()
+                output = Path(tmp) / "out.csv"
+                with patch("viewer.filedialog.asksaveasfilename", return_value=str(output)):
+                    viewer.export()
+                with output.open() as stream:
+                    row, = csv.DictReader(stream)
+                self.assertAlmostEqual(float(row["euclidean_distance_mm"]), reverse)
+                self.assertIn("brain", row["source_role"])
+            viewer.include_structural.set(True)
+            with patch("viewer.filedialog.askopenfilename", side_effect=paths):
+                viewer.open_files()
+            self.assertNotIn("Synthetic volume", viewer.files.get())
+            self.assertIn("head.nii.gz", viewer.files.get())
+            self.assertIsNone(viewer.export_row)

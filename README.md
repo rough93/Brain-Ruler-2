@@ -6,7 +6,8 @@ Repository for the Brain Ruler 2 program. Wiki at the [Brain Ruler 2 Notion](htt
 ## Standalone research preview (draft)
 
 The standalone research preview is developed alongside the released MATLAB program.
-It opens with synthetic masks. **Open masks…** loads aligned, presegmented
+It opens with **Nested Boxes**, a synthetic volume. **Open synthetic volume example**
+also offers a head-shaped phantom and rotated slabs. **Open masks…** loads aligned, presegmented
 head and brain NIfTI files for bidirectional boundary measurements. Independent
 voxel-face checks agreed on two probes in the SimNIBS Ernie tissue segmentation.
 **Synthetic landmark demo…** opens a separate hemisphere with four selectable

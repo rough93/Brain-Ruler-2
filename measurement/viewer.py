@@ -2,7 +2,7 @@
 import argparse
 import csv
 import json
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 import tkinter as tk
 from functools import lru_cache
 from types import MappingProxyType
@@ -14,9 +14,11 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
+    from .volume_examples import NAMES, HEAD_POINTS, write_example
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
+    from volume_examples import NAMES, HEAD_POINTS, write_example
     from arc_demo import ArcDemo
     from nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 
@@ -152,7 +154,7 @@ def measurement_row(result, world, affines):
 
 
 class Viewer:
-    def __init__(self, root, pair, source, point, background=None, paths=None):
+    def __init__(self, root, pair, source, point, background=None, paths=None, example=None):
         self.root = root
         self.pair = pair
         self.triangles = session_surfaces(pair[0])
@@ -170,7 +172,14 @@ class Viewer:
         self.demo_window = None
         self.demo_button = ttk.Button(files, text="Synthetic landmark demo…", command=self.open_demo)
         self.demo_button.pack(side="left", padx=4)
-        self.files = tk.StringVar(value=file_summary(paths) if paths else "")
+        examples = ttk.Menubutton(frame, text="Open synthetic volume example ▾")
+        menu = tk.Menu(examples, tearoff=False)
+        for name in NAMES:
+            menu.add_command(label=name, command=lambda n=name: self.open_example(n))
+        examples.configure(menu=menu)
+        examples.pack(anchor="w")
+        self.files = tk.StringVar(value=f"Synthetic volume · {example}" if example else
+                                  (file_summary(paths) if paths else ""))
         ttk.Label(frame, textvariable=self.files, wraplength=430, justify="left").pack(anchor="w")
         controls = ttk.Frame(frame)
         controls.pack(anchor="w", pady=8)
@@ -225,6 +234,15 @@ class Viewer:
             self.demo = ArcDemo(self.demo_window)
         self.demo_window.lift()
 
+    def open_example(self, name):
+        with TemporaryDirectory() as folder:
+            paths = write_example(Path(folder) / "example", name)
+            pair, background = load_files(*paths)
+        self.replace_volume(pair, background, f"Synthetic volume · {name}")
+        self.source.set("head")
+        self.point.set(" ".join(map(str, HEAD_POINTS[NAMES.index(name)])))
+        self.draw()
+
     def open_files(self):
         paths = []
         roles = ["head mask", "brain mask"]
@@ -247,13 +265,16 @@ class Viewer:
                                  parent=self.root)
             return
 
+        self.replace_volume(pair, background, file_summary(paths))
+
+    def replace_volume(self, pair, background, label):
         self.pair, self.background = pair, background
         self.triangles = session_surfaces(pair[0])
         self.overlay = None
         self.plane.configure(values=plane_names(pair[1]["head"]))
         self.plane.current(2)
         self.change_plane()
-        self.files.set(file_summary(paths))
+        self.files.set(label)
         self.root.title("Brain-Ruler · Research geometry")
         if background is None:
             self.legend.pack_forget()
