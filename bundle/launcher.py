@@ -302,6 +302,28 @@ def demo(check):
                     root.update()
                     subprocess.run(["import", "-window", str(scene.root.winfo_id()), "synthetic-3d-head.png"],
                                    env=env, check=True, timeout=15)
+                viewer.route_button.invoke()
+                root.update()
+                tracks = viewer.route_scene
+                fixed = tracks.points.copy()
+                segment = tracks.canvas.coords("segment")
+                for name, legs in tracks.tracks.items():
+                    tracks.selector.set(name)
+                    tracks.selector.event_generate("<<ComboboxSelected>>")
+                    root.update()
+                    items = tracks.canvas.find_withtag("route")
+                    if len(items) != 2:
+                        raise RuntimeError("Expected two directed synthetic tracks")
+                    for item, leg in zip(items, legs):
+                        np.testing.assert_allclose(tracks.canvas.coords(item), tracks.project(leg).ravel())
+                    np.testing.assert_array_equal(legs[1][-1], fixed[0])
+                    np.testing.assert_array_equal(tracks.points, fixed)
+                    np.testing.assert_array_equal(tracks.canvas.coords("segment"), segment)
+                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
+                    tracks.root.lift()
+                    root.update()
+                    subprocess.run(["import", "-window", str(tracks.root.winfo_id()), "four-origin-tracks.png"],
+                                   env=env, check=True, timeout=15)
             else:
                 root.mainloop()
         finally:

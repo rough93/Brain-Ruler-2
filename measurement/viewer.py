@@ -16,6 +16,7 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
+    from .route_scene import RouteScene
     from .native_3d import Native3D
     from .convert_freesurfer import convert
     from .registered_montage import read_montage, write_records
@@ -24,6 +25,7 @@ if __package__:
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
+    from route_scene import RouteScene
     from native_3d import Native3D
     from convert_freesurfer import convert
     from registered_montage import read_montage, write_records
@@ -716,6 +718,9 @@ class Viewer:
         self.montage_demo_button = ttk.Button(frame, text="Synthetic registered montage demo…",
                                                command=self.open_montage_demo)
         self.montage_demo_button.pack(anchor="w")
+        self.route_scene = None
+        self.route_button = ttk.Button(frame, text="Synthetic 3D four-landmark tracks…", command=self.open_tracks)
+        self.route_button.pack(anchor="w")
         self.head_demo_window = None
         self.head_demo_button = ttk.Button(frame, text="Open synthetic 3D head (20 mm)",
                                            command=self.open_head_demo)
@@ -780,6 +785,11 @@ class Viewer:
         self.clear()
         if point:
             self.draw()
+
+    def open_tracks(self):
+        if self.route_scene is None or not self.route_scene.root.winfo_exists():
+            self.route_scene = RouteScene(self.root)
+        self.route_scene.root.lift()
 
     def open_head_demo(self):
         if self.head_demo_window is None or not self.head_demo_window.winfo_exists():
