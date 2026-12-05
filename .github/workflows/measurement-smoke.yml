@@ -53,8 +53,8 @@ jobs:
         run: python -c "import tkinter; print('Tk', tkinter.TkVersion)"
       - name: Run synthetic tests including analytic CLI queries in both directions
         run: python -m unittest discover -s measurement -v
-      - name: Run registered montage CLI regression
-        run: python -m unittest examples.test_registered_montage -v
+      - name: Run registered montage and synthetic mesh recipe regressions
+        run: python -m unittest examples.test_registered_montage examples.test_scatterbrains -v
       - name: Build native preview folder
         shell: bash
         run: |

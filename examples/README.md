@@ -1,5 +1,13 @@
 # Measurement examples
 
+| Tested examples | What they exercise |
+| --- | --- |
+| Built-in synthetic volumes | **Nested Boxes** gives an exact 4 mm bidirectional check. **Head Phantom** illustrates orientation and slice inspection. **Rotated Slabs** demonstrates world-mm measurement on an anisotropic, rotated grid. |
+| [SimNIBS Ernie](simnibs-v4.1.md) | Local MRI and aligned tissue-mask boundary calculation. |
+| [scatterBrains Subjects 01–03](scatterbrains.md) | Local anatomical mesh interfaces, with two independent endpoint checks per case in mesh coordinates. |
+
+### Additional examples and acquisition notes
+
 | Case | Input and intended use | Reference or status |
 | --- | --- | --- |
 | Parallel triangles | Copy the synthetic JSON in the [measurement guide](../measurement/README.md) and run its CLI command. | Exact separation 6 mm. |
