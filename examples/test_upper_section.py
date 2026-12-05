@@ -51,3 +51,44 @@ class ClosedSection(unittest.TestCase):
         f[f==len(self.v)+1] = 0
         with self.assertRaisesRegex(ValueError,"branched"):
             self.cut(v,f)
+
+
+class CentralRoute(unittest.TestCase):
+    def test_four_starts_and_rigid_frame(self):
+        from examples.upper_section import central_route
+        # Independent lat/lon sphere with the fixed target inserted on both grids.
+        lat = np.unique(np.r_[np.arange(-88,90,2), np.rad2deg(np.arcsin(.8))])
+        lon = np.unique(np.r_[np.arange(0,360,2), np.rad2deg(np.arctan2(48,36))])
+        a,b = np.meshgrid(np.deg2rad(lat),np.deg2rad(lon))
+        grid = np.stack((np.cos(a)*np.cos(b),np.cos(a)*np.sin(b),np.sin(a)),axis=-1)
+        v = 100*np.vstack((grid.reshape(-1,3),[0,0,1],[0,0,-1]))
+        faces = ConvexHull(v).simplices
+        names = ("right preauricular","left preauricular","nasion","inion")
+        points = [[100,0,0],[-100,0,0],[0,100,0],[0,-100,0],[36,48,80]]
+        ids = [np.linalg.norm(v-p,axis=1).argmin() for p in points]
+        v[ids] = points
+        anchors = dict(zip(names, ids))
+        for rotation, shift in [(Rotation.identity(), np.zeros(3)),
+                                (Rotation.from_rotvec([.2,-.6,.7]), np.array([16,-39,22]))]:
+            mesh = rotation.apply(v)+shift
+            for k,name in enumerate(names):
+                first,second = central_route(mesh,faces,anchors,name,ids[-1],center=shift,
+                                             frame=rotation.apply(np.eye(3)))
+                along, transverse = (36,48) if k < 2 else (48,36)
+                angle = np.arctan2(80,along)
+                truth = 100*np.array([np.pi-angle if k%2 else angle, np.arcsin(transverse/100)])
+                lengths = [np.linalg.norm(np.diff(p,axis=0),axis=1).sum() for p in (first,second)]
+                np.testing.assert_allclose(lengths,truth,atol=.1,rtol=0)
+                expected = np.array([36,0,80] if k < 2 else [0,48,80])
+                junction = rotation.apply(100*expected/np.linalg.norm(expected))+shift
+                self.assertLess(np.linalg.norm(first[-1]-junction),.1)
+                np.testing.assert_array_equal(first[0],mesh[ids[k]])
+                np.testing.assert_array_equal(first[-1],second[0])
+                np.testing.assert_array_equal(second[-1],mesh[ids[-1]])
+
+    def test_junction_failures(self):
+        from examples.upper_section import crossing
+        for x in ([1,2,3],[-1,1,-1],[-1,0,-1],[-1,0,0,1]):
+            curve = np.column_stack((x,np.arange(len(x)),np.ones(len(x))))
+            with self.assertRaises(ValueError):
+                crossing(curve,np.zeros(3),np.array([1,0,0]))
