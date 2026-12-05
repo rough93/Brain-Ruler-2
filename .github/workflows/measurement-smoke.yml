@@ -129,5 +129,6 @@ jobs:
             ${{ runner.temp }}/native-surface-example.png
             ${{ runner.temp }}/synthetic-montage-demo.png
             ${{ runner.temp }}/converted-surfaces.png
+            ${{ runner.temp }}/off-slice-example.png
           if-no-files-found: error
           retention-days: 3
