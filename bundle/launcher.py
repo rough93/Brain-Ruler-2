@@ -9,25 +9,24 @@ import tkinter as tk
 from unittest.mock import patch
 
 from brain_ruler.viewer import Viewer, load_files, main
-from nested_boxes import write_boxes
+from brain_ruler.volume_examples import write_example
 
 
 def demo(check):
     with tempfile.TemporaryDirectory() as folder:
         boxes = Path(folder, "boxes")
-        write_boxes(boxes)
-        paths = tuple(boxes / name for name in ("head.nii.gz", "brain.nii.gz", "structural.nii.gz"))
+        paths = write_example(boxes, "Nested Boxes")
         pair, background = load_files(*paths)
         root = tk.Tk()
         try:
-            viewer = Viewer(root, pair, "head", [.5, 4, 4], background, paths)
+            viewer = Viewer(root, pair, "head", [.5, 4, 4], background, paths, example="Nested Boxes")
             root.title("Brain-Ruler · Synthetic research example")
             if check:
                 root.update()
                 viewer.include_structural.set(True)
                 with patch("tkinter.filedialog.askopenfilename", side_effect=paths):
                     viewer.open_files()
-                if viewer.point.get() or not viewer.export_button.instate(["disabled"]):
+                if "Nested Boxes" in viewer.files.get() or viewer.point.get() or not viewer.export_button.instate(["disabled"]):
                     raise RuntimeError("Opening synthetic masks did not clear the previous result")
                 viewer.picking.set(True)
                 left, top, width, height = viewer.viewport
@@ -64,6 +63,10 @@ def demo(check):
                             or origin not in demo.details.get() or demo.details.get().count(" cm") != 2):
                         raise RuntimeError(f"Incorrect landmark map for {origin}")
                 print("Verified all four synthetic origins, connected legs and fixed target")
+                viewer.open_example("Head Phantom")
+                root.update()
+                if viewer.export_row["euclidean_distance_mm"] != 4:
+                    raise RuntimeError("Head Phantom measurement failed")
                 if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
                     env = os.environ.copy()
                     env["LD_LIBRARY_PATH"] = env.get("LD_LIBRARY_PATH_ORIG", "")

@@ -121,3 +121,19 @@ on the supplied segmentation. Anatomical coverage needs visual review, and a
 whole-brain boundary supplies no pial reference. Four-origin routes remain gated.
 
 See the [SimNIBS v4.1 Ernie qualification record](simnibs-v4.1.md) for a reproducible real-data import and two independent boundary probes.
+
+### Built-in synthetic volumes
+
+Use **Open synthetic volume example** in the viewer. Each selection starts with
+a head-boundary probe. The table gives a brain-boundary probe for checking the
+reverse direction with the **From** and **Source voxel (i j k)** controls.
+
+| Example | Geometry | Initial distance | Brain probe (i j k) | Reverse distance |
+|---|---|---:|---|---:|
+| Nested Boxes | Original nested cubes on the rotated anisotropic grid | 4 mm | 2.5 4 4 | 4 mm |
+| Head Phantom | Ellipsoids with a nose and generated structural contrast | 4 mm | 41.5 30 28 | 3.0414 mm |
+| Rotated Slabs | Two i-index steps along the 3 mm voxel axis | 6 mm | 4.5 5 4 | 6 mm |
+
+The phantom measures between voxel-cell faces. Its reverse probe is nearest
+to a different point on the stepped head boundary. All three volumes are
+generated on demand. The Ernie recipe requires separately obtained local data.
