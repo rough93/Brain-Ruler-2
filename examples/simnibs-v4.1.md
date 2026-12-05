@@ -193,3 +193,41 @@ anatomical definitions or the identities of all 22 components.
 remains gated. The next input is a provenance-linked outer-skin face annotation
 in this mesh frame, or independently reviewed classification of its components,
 tissue interfaces and closure patches, together with verified landmark definitions.
+
+### Component containment decision
+
+Run `OPENBLAS_NUM_THREADS=1 python -m examples.ernie_shells "$CASE/ernie.msh"`
+with meshio 5.3.5 and audit-only CGAL Python bindings 6.0.1.post202410241521.
+The command verifies the mesh digest, finds each tagged face's single incident
+tetrahedron, orients the face away from its opposite tetrahedral vertex, and
+groups faces by shared vertices. It rejects a component if CGAL cannot retain
+all faces as a valid closed polyhedron or detects self-intersection. For valid
+inputs it checks inter-component intersections, compares solid-angle winding
+against at least three independent non-grazing ray parities, and checks shell
+orientation against nesting depth. Analytic controls include a hollow solid,
+a smaller detached exterior, crossing shells and reversed cavity orientation.
+Run `python -m unittest examples.test_ernie_shells`.
+
+**Verified counts under these checks:** 0 uniquely exterior, 0 demonstrably
+enclosed, 22 unresolved. On the original triangles, single-point winding and
+ray probes suggest one depth-zero component and 21 depth-one components.
+However, the 104,864-face component produced only 104,860 CGAL facets and an
+open polyhedron. The other 21 passed individual closure and self-intersection
+checks. Without a certified embedding of the containing shell, a single probe
+cannot establish containment of an entire connected component. The audit exits
+nonzero before issuing a classification. No faces were removed to obtain a pass.
+
+On the 104,864-face candidate the sole incident tetrahedron was scalp on
+84,175 faces, compact bone on 20,042, blood on 287, CSF on 215 and white
+matter on 145. Relative to thirds of that component's world-Z face-centre
+extent, 2,928 non-skin face centres were inferior, 17,476 middle and 285
+superior. These counts locate the tissue transitions only coarsely; they do
+not identify an anatomical closure patch. The command prints the corresponding
+tissue cross-tab for every component. Across the other components, 1,873
+faces adjoined scalp and 5,327 adjoined other tissues.
+
+**Dataset decision:** close the Ernie routing investigation until a
+provenance-linked exterior skin annotation resolves shell membership, closures
+and the usable crown. Neither an exterior shell nor a skin-only crown was
+certified. An independent next deliverable is a runnable synthetic example
+that walks through mask loading, both measurement directions and CSV export.
