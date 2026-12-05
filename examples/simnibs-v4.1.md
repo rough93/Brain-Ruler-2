@@ -154,3 +154,42 @@ cavities and artificial closure faces, or qualified mapping of the four
 anatomical landmarks to that surface. The next milestone is to validate that
 exterior selection and landmark correspondence before testing a closed-mesh
 superior-arc selection rule or continuous solver. No montage Cz was used.
+
+### Native mesh exterior audit
+
+Run `python -m examples.audit_ernie_mesh "$CASE" "$CASE/eeg_positions/Fiducials.csv"`
+from the checkout with meshio 5.3.5 installed in the audit environment. The
+script verifies SHA-256 of the T1, labels and fiducials above, and of the
+original `m2m_ernie/ernie.msh` member:
+`847707671cc93db548948b46b715c4c67513e1cb7fbed289b6609963174e67cc`.
+The physical tags for scalp tissue and its triangle surface are 5 and 1005.
+Distances use the supplied subject-world mm coordinates directly.
+[SimNIBS tag definitions](https://github.com/simnibs/simnibs/blob/fde509f6f8de38a4b03947944cf7ee93b8bebabe/simnibs/utils/mesh_element_properties.py)
+· [Coordinate convention](https://simnibs.github.io/simnibs/build/html/documentation/coordinates.html)
+
+**Incidence and topology.** Across 4,463,007 tetrahedra, the set of faces
+incident to exactly one tetrahedron matched the 112,064 triangles tagged
+1005 exactly by sorted node IDs. There were zero duplicate tagged faces,
+two-tetra faces in the tag, or tetrahedral faces with incidence above two.
+Only 86,048 tagged triangles adjoined a scalp tetrahedron. Across the tag,
+every edge had two incident triangles, but there were 22 vertex-connected
+components. The largest contained 104,864 faces; the other 21 contained
+7,200 combined. A one-tetra face can bound an internal void or a closure.
+Edge incidence alone does not certify skin visible from the surrounding air.
+
+Across six cardinal first-hit views, 210,826 scalp-labelled voxel-face centres
+had nearest tagged mesh vertex distances of 0.846 mm median, 1.314 mm at
+the 95th percentile and 1.970 mm maximum. These one-way vertex distances
+upper-bound closest triangle distances and do not detect extra mesh interfaces.
+
+**Local agreement.** Nearest tagged-triangle distances for Nz, Iz, LPA and
+RPA each rounded to 0.0000 mm. The resulting mesh endpoints had distances
+of at most 0.1062, 0.1738, 0.3588 and 0.0383 mm, respectively (rounded), to
+the previously defined directionally exposed voxel skin faces. This checks
+coordinate registration near those four rows. It does not adjudicate their
+anatomical definitions or the identities of all 22 components.
+
+**Decision.** Preserve all components in the audit. Superior-path selection
+remains gated. The next input is a provenance-linked outer-skin face annotation
+in this mesh frame, or independently reviewed classification of its components,
+tissue interfaces and closure patches, together with verified landmark definitions.
