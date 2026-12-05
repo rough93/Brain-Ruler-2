@@ -116,3 +116,41 @@ branching and uniqueness of the published reference sections. Alternate
 origins would additionally require their own path definition, junction and
 target-invariance checks. No real route was computed.
 [Published CPC construction](https://pmc.ncbi.nlm.nih.gov/articles/PMC6124906/)
+
+### Simultaneous midpoint feasibility (synthetic cap only)
+
+Giacometti et al. define the central position by the midpoints of the two scalp
+arcs joining opposing fiducials and track changes in the central estimate
+between iterations. Alexander et al. form section planes through two surface
+points and the preauricular midpoint, order intersections assuming convexity,
+and adjust the estimate until the two distances within each opposing pair
+agree to 1 mm. [Giacometti et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC4071772/)
+· [Alexander et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC11906917/)
+
+Run `python -m examples.cz_balance` for the symmetric control and
+`python -m unittest examples.test_cz_balance` for the regression controls.
+The diagnostic takes a supplied triangulated cap in mm, four landmark vertex
+indices (left, right, nasion, inion) and explicit candidate vertex indices.
+For each opposing pair it intersects triangles with the plane through both
+endpoints and the candidate. This evaluates a common balance condition; the
+plane choice can differ from Alexander's origin-based construction on other
+geometries. Section topology must be a single open path running between the
+two endpoints through the candidate. Closed, disconnected, branched and
+coplanar-face sections are unresolved. No angular sorting or convex hull
+repair is applied.
+
+The signed residuals in mm are left minus right length and nasion minus inion
+length along those sections. Finite enumeration reports completion, topology
+and within-tolerance multiplicity over the supplied candidates. It does not
+iterate to a continuous solution or establish global uniqueness. On the
+symmetric four-face cap the apex has residuals (0, 0) mm. Displacing it 10 mm
+laterally gives (14.071, 0) mm to three decimals. Closing the cap with a lower
+apex produces loops and prevents qualification.
+
+Ernie remains a holdout. The pinned T1 frame and directional exterior voxel
+faces establish local proximity only. The native FEM mesh has no audited
+exterior triangle selection excluding internal tissue interfaces, facial
+cavities and artificial closure faces, or qualified mapping of the four
+anatomical landmarks to that surface. The next milestone is to validate that
+exterior selection and landmark correspondence before testing a closed-mesh
+superior-arc selection rule or continuous solver. No montage Cz was used.
