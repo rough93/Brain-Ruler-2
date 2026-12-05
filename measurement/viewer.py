@@ -16,6 +16,7 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
+    from .native_3d import Native3D
     from .convert_freesurfer import convert
     from .registered_montage import read_montage, write_records
     from .volume_examples import NAMES, HEAD_POINTS, write_example
@@ -23,6 +24,7 @@ if __package__:
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
+    from native_3d import Native3D
     from convert_freesurfer import convert
     from registered_montage import read_montage, write_records
     from volume_examples import NAMES, HEAD_POINTS, write_example
@@ -318,6 +320,10 @@ class SurfaceWindow:
         self.montage_button = ttk.Button(panel, text="Registered EEG montage…", command=self.open_montage)
         self.montage_button.pack(anchor="w")
         self.montage_button.state(["disabled"])
+        self.scene = None
+        self.scene_button = ttk.Button(panel, text="Inspect surfaces in 3D…", command=self.open_scene)
+        self.scene_button.pack(anchor="w")
+        self.scene_button.state(["disabled"])
         self.example_button = ttk.Button(panel, text="Open synthetic 8 mm example", command=self.example)
         self.example_button.pack(anchor="w")
         self.off_slice_button = ttk.Button(panel, text="Open synthetic off-slice example (10 mm)",
@@ -423,6 +429,13 @@ class SurfaceWindow:
         if folder is not None:
             folder.rmdir()
 
+    def open_scene(self):
+        if self.scene is None or not self.scene.root.winfo_exists():
+            self.scene = Native3D(self.root, self.session[0])
+        self.scene.points = self.endpoints
+        self.scene.draw()
+        self.scene.root.lift()
+
     def open_montage(self):
         if self.montage_window is None or not self.montage_window.winfo_exists():
             self.montage_window = tk.Toplevel(self.root)
@@ -443,6 +456,10 @@ class SurfaceWindow:
             messagebox.showerror("Surface selection rejected", str(error), parent=self.root)
             return False
         self.montage_button.state(["!disabled"])
+        if self.scene is not None and self.scene.root.winfo_exists():
+            self.scene.root.destroy()
+        self.scene = None
+        self.scene_button.state(["!disabled"])
         self.mesh_hashes = hashes
         self.session, self.background = session, background
         self.affine = affine
@@ -575,6 +592,9 @@ class SurfaceWindow:
             self.render()
 
     def render(self):
+        if self.scene is not None and self.scene.root.winfo_exists() and self.scene.points is not self.endpoints:
+            self.scene.points = self.endpoints
+            self.scene.draw()
         self.canvas.delete("all")
         self.offsets.set("")
         if self.session is None:

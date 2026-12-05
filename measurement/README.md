@@ -191,6 +191,7 @@ distances use the inverse-affine plane normal, positive toward increasing slice
 index. Center controls select the nearest slice. Use **Open synthetic 8 mm
 example** for a tilted anisotropic reference and parallel triangle pair.
 The dashed line joins the endpoint projections on the displayed plane. In **Open synthetic off-slice example (10 mm)**, the axial source slice shows a 6 mm projection. The target lies 8 mm above that slice, giving a 10 mm Euclidean distance.
+**Inspect surfaces in 3D…** opens a rotatable, uniformly scaled world-mm wireframe. Drag to rotate, zoom, or hide either surface. Large meshes display at most 600 sampled triangles each, so small features can disappear. The gold segment follows the measured endpoints from the full meshes. Picking stays in the slice viewer.
 **Export native measurement CSV…** saves one native triangle measurement with the declared source and target roles, both measured XYZ endpoints in NIfTI RAS+ mm, Euclidean distance, structural and mesh file SHA-256 hashes, and transform code. After an explicitly accepted projection, separate fields preserve the originally entered XYZ and its displacement in mm. Mesh contours and anatomical pial qualification remain pending.
 
 From the checkout, run the following with a point on the selected source mesh

@@ -20,6 +20,7 @@ only-include = [
     "measurement/__init__.py",
     "measurement/measure.py",
     "measurement/native_surface.py",
+    "measurement/native_3d.py",
     "measurement/convert_freesurfer.py",
     "measurement/registered_montage.py",
     "measurement/nifti_measure.py",
