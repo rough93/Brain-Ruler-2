@@ -70,3 +70,49 @@ locations. Independent projections onto exposed voxel-face rectangles returned
 the same distances and zero endpoint residual in each direction. This tests
 numerics on supplied tissue boundaries. Independent pial truth, fiducial
 placement, scalp routes, and anatomical accuracy remain unverified.
+
+### Landmark and outer-skin audit
+
+Run `python -m examples.audit_ernie_landmarks "$CASE" "$CASE/eeg_positions"`
+with the original native T1, tissues and the seven position CSV files. The
+audit pins their bytes and reports summary distances. Its synthetic test is
+`python -m unittest examples.test_ernie_landmarks`. SimNIBS defines the
+coordinates in subject-world mm relative to the original T1.
+[Coordinate convention](https://simnibs.github.io/simnibs/build/html/documentation/coordinates.html)
+
+For each direction (anterior Nz, posterior Iz, lateral LPA/RPA, superior Cz),
+cast parallel rays inward from the corresponding image face. Keep only the
+first occupied voxel on each ray, and only when its label is scalp (5).
+Compute point-to-square distances to the exposed faces in the native 1 mm grid.
+This independently selects skin faces before evaluating the fiducial distance;
+hidden cavity walls and tissues behind the first hit cannot win. The minimum
+is an upper bound on distance to the union of exterior voxel faces.
+Directional visibility alone cannot establish anatomical landmark identity,
+exclude every open recess, or establish native mesh registration.
+
+| Official fiducial row | Exterior-face upper bound (mm) |
+|---|---:|
+| Nz | 0.106 |
+| Iz | 0.174 |
+| LPA | 0.359 |
+| RPA | 0.038 |
+
+The dedicated CSV supplies those four names without a Cz row. Five montage
+CSVs separately supply a reference electrode called Cz. Their superior
+outer-skin bounds range from 0.015 to 0.496 mm (rounded). Pairwise Cz
+separation reaches 16.097 mm; even among the three montages with exactly
+matching four fiducials it reaches 5.584 mm. The Neuroelectrics and extended
+SPM12 montages differ from the dedicated fiducials by up to 2.931 and
+20.109 mm respectively. Some montages also contain an electrode labeled Iz;
+the audit filters by row type before comparing names.
+
+Proximity supports local registration at voxel resolution. These rows lack
+independent evidence that the landmark picks implement the anatomical
+definitions used in the route construction, particularly the preauricular
+points and vertex. Next obtain or independently adjudicate one explicitly
+defined five-landmark set in this T1 frame and verify it against a
+provenance-linked exterior scalp mesh. Only then test the connectedness,
+branching and uniqueness of the published reference sections. Alternate
+origins would additionally require their own path definition, junction and
+target-invariance checks. No real route was computed.
+[Published CPC construction](https://pmc.ncbi.nlm.nih.gov/articles/PMC6124906/)
