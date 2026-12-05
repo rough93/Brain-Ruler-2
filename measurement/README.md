@@ -281,3 +281,37 @@ The converter checks the surface footer against the FreeSurfer reference and req
 Metadata review only. The public release mirrors two archives. MNE identifies the subject files as FreeSurfer 6 fsaverage. Its root manifest lists the full-resolution surface candidates `fsaverage/surf/lh.pial` and `rh.pial`, and the scanner-reference candidate `fsaverage/mri/orig.mgz`. The separate BEM manifest lists `bem/outer_skin.surf`. [Release](https://github.com/mne-tools/mne-data/releases/tag/fsaverage-1.0) · [Fetcher documentation](https://mne.tools/stable/generated/mne.datasets.fetch_fsaverage.html) · [Subject manifest](https://github.com/mne-tools/mne-python/blob/main/mne/datasets/_fsaverage/root.txt) · [BEM manifest](https://github.com/mne-tools/mne-python/blob/main/mne/datasets/_fsaverage/bem.txt)
 
 The FreeSurfer downloading agreement covers data and conditions use on acceptance. This review found neither existing authorization under those terms nor separate data-specific permission covering this subject and the MNE BEM addition. The archives were therefore left unopened. The frame and geometry footer of the outer skin, its smoothing and closure, MRI alignment, and bidirectional endpoints remain unverified. BEM membership alone establishes no tape-navigation coverage. Revisit when documented permission covers both inputs. [FreeSurfer downloading agreement, Part B](https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense)
+
+### Independent closed-surface route control
+
+The map demo uses minor great-circle arcs on a synthetic hemisphere. The
+source-only `faceted_route` control instead accepts an explicit closed
+octahedron in world mm, with six independently sized cardinal radii and a
+superior apex. In the upper target face, project the target radially onto
+the origin's vertical meridian after removing its transverse component.
+Follow the upper meridian to that junction, crossing the apex if necessary,
+then traverse the flat face to the original target. Directions follow the
+order of the returned polyline vertices. Lengths are exact straight segment
+sums in cm on this piecewise-planar surface. The fixture's face centroid
+puts each junction at an independently known edge midpoint. Missing faces,
+duplicate faces, unmatched landmarks, unsupported targets and a directionless
+second leg fail closed. Run from measurement with
+`python -m unittest test_faceted_arcs -v`.
+
+MATLAB's scalp_pathing.m builds Cz-centered tragus and nasion–inion tracks
+from sampled head points and sums axis-scaled step lengths. Draft #3 tests
+superior-branch selection on closed planar sections for a Cz balance
+diagnostic. Neither defines independent four-origin target routes. The
+faceted control tests our synthetic convention only and has no MRI entry point.
+
+Before anatomical qualification, freeze the route definition, acceptable
+length and junction errors, and rejection criteria before examining holdouts.
+Include closed symmetric and asymmetric controls, concave ear regions,
+disconnected sections, cropped surfaces and ambiguous superior branches.
+For each licensed anatomical holdout require a complete annotated exterior,
+independently matched four landmarks and superior reference in one audited
+world-mm frame. Have two independent annotators trace both directed legs to
+each fixed target from every origin. Compare start, junction, endpoint,
+per-leg lengths and path deviations against both traces and inter-rater
+variation. Report all failures and ambiguous cases separately. Evaluate
+published CPC under its own definition.
