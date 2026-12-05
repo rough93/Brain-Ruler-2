@@ -5,7 +5,13 @@ import numpy as np
 
 
 def section(vertices, faces, start, end, candidate):
-    """Walk a plane cut only when the entire intersection is a simple open path."""
+    """Return the signed imbalance of an open section in millimetres."""
+    residual, _ = _section(vertices, faces, start, end, candidate, None, 1e-6)
+    return residual
+
+
+def _section(vertices, faces, start, end, candidate, superior, cue_tolerance_mm):
+    """Walk one open cut, or the explicitly superior branch of a single cycle."""
     a, b, c = vertices[[start, end, candidate]]
     normal = np.cross(b - a, c - a)
     if np.linalg.norm(normal) < 1e-9:
@@ -33,20 +39,45 @@ def section(vertices, faces, start, end, candidate):
         elif hits:
             graph.setdefault(hits.pop(), set())
     ends = {key for key, adjacent in graph.items() if len(adjacent) == 1}
-    if ends != {(start, start), (end, end)} or any(len(adj) not in (1, 2) for adj in graph.values()):
-        raise ValueError("expected one open section bounded by the two landmarks")
-    previous, node = None, (start, start)
-    lengths = {node: 0.}
-    while node != (end, end):
-        nxt, = graph[node] - {previous}
-        lengths[nxt] = lengths[node] + np.linalg.norm(nodes[nxt]-nodes[node])
-        previous, node = node, nxt
-    if len(lengths) != len(graph) or (candidate, candidate) not in lengths:
-        raise ValueError("disconnected section or candidate")
-    return float(2 * lengths[candidate, candidate] - lengths[end, end])
+    first, last = (start, start), (end, end)
+    if first not in graph or last not in graph or (candidate, candidate) not in graph:
+        raise ValueError("unmatched section landmark or candidate")
+    closed = not ends
+    if (ends and ends != {first, last}) or any(len(adj) not in (1, 2) for adj in graph.values()):
+        raise ValueError("branched or unmatched section")
+    if closed and superior is None:
+        raise ValueError("closed section requires a superior cue")
+
+    paths = []
+    for neighbor in graph[first]:
+        path = [first, neighbor]
+        while path[-1] != last:
+            if path[-1] == first:
+                raise ValueError("landmarks on disconnected components")
+            nxt, = graph[path[-1]] - {path[-2]}
+            path.append(nxt)
+        paths.append(path)
+    if set().union(*map(set, paths)) != set(graph):
+        raise ValueError("disconnected section")
+    path = paths[0]
+    if closed:
+        # Component of the unit cue perpendicular to the landmark chord.
+        chord = (b-a) / np.linalg.norm(b-a)
+        up = superior - np.dot(superior, chord) * chord
+        heights = [(np.array([nodes[k] for k in branch])-a) @ up for branch in paths]
+        above = [h.min() >= -cue_tolerance_mm and h.max() > cue_tolerance_mm for h in heights]
+        below = [h.max() <= cue_tolerance_mm and h.min() < -cue_tolerance_mm for h in heights]
+        if sum(above) != 1 or sum(below) != 1:
+            raise ValueError("no unambiguous superior/inferior separation")
+        path = paths[above.index(True)]
+    if (candidate, candidate) not in path:
+        raise ValueError("candidate outside selected arc")
+    steps = np.diff([nodes[k] for k in path], axis=0)
+    lengths = np.r_[0., np.cumsum(np.linalg.norm(steps, axis=1))]
+    return float(2 * lengths[path.index((candidate, candidate))] - lengths[-1]), closed
 
 
-def diagnose(vertices, faces, landmarks, candidates, tolerance_mm=1.):
+def diagnose(vertices, faces, landmarks, candidates, tolerance_mm=1., *, superior=None, cue_tolerance_mm=1e-6):
     """Exhaustively test supplied candidate vertices; no continuous uniqueness claim."""
     v, f = np.asarray(vertices, float), np.asarray(faces)
     if (v.ndim != 2 or v.shape[1:] != (3,) or not np.isfinite(v).all()
@@ -61,22 +92,33 @@ def diagnose(vertices, faces, landmarks, candidates, tolerance_mm=1.):
     if (len(landmarks) != 4 or not len(candidates) or len(set(ids)) != len(ids)
             or any(not isinstance(i, (int, np.integer)) or not 0 <= i < len(v) for i in ids)):
         raise ValueError("expected four distinct landmark indices and distinct candidates")
+    if not np.isfinite(cue_tolerance_mm) or cue_tolerance_mm <= 0:
+        raise ValueError("expected positive cue tolerance in mm")
+    if superior is not None:
+        superior = np.asarray(superior, float)
+        norm = np.linalg.norm(superior)
+        if superior.shape != (3,) or not np.isfinite(norm) or norm == 0:
+            raise ValueError("expected a finite nonzero superior direction")
+        superior = superior / norm
     records, balanced = [], []
     for i in candidates:
         try:
-            lr = section(v, f, *landmarks[:2], i)
-            ni = section(v, f, *landmarks[2:], i)
+            lr, lr_closed = _section(v, f, *landmarks[:2], i, superior, cue_tolerance_mm)
+            ni, ni_closed = _section(v, f, *landmarks[2:], i, superior, cue_tolerance_mm)
         except ValueError as error:
             records.append(dict(candidate=int(i), topology=str(error), residual_mm=None))
             continue
-        records.append(dict(candidate=int(i), topology="two simple open paths", residual_mm=[lr, ni]))
+        topology = ("two superior arcs of closed sections" if lr_closed and ni_closed
+                    else "one closed and one open section" if lr_closed or ni_closed
+                    else "two simple open paths")
+        records.append(dict(candidate=int(i), topology=topology, residual_mm=[lr, ni]))
         if max(abs(lr), abs(ni)) <= tolerance_mm:
             balanced.append(int(i))
     status = "unique among tested candidates" if len(balanced) == 1 else (
         "multiple balanced candidates" if balanced else "no balanced candidate")
     if any(r["residual_mm"] is None for r in records):
         status = "unresolved section topology"
-    return dict(search="finite enumeration complete", tolerance_mm=tolerance_mm, candidates=records,
+    return dict(search="finite enumeration complete", tolerance_mm=tolerance_mm, cue_tolerance_mm=cue_tolerance_mm, candidates=records,
                 balance_status=status, continuous_uniqueness="unverified")
 
 

@@ -38,3 +38,25 @@ class CapBalance(unittest.TestCase):
         self.assertEqual(r["balance_status"], "unique among tested candidates")
         self.assertGreater(max(map(abs, r["candidates"][0]["residual_mm"])), 1)
         self.assertEqual(r["candidates"][1]["residual_mm"], [0, 0])
+
+    def test_closed_superior_selection(self):
+        v = np.vstack((self.vertices, [0,0,-50]))
+        f = np.array(self.faces + [[a,b,5] for a,b,_ in self.faces])
+        def result(vertices=v, faces=f, anchors=(0,1,2,3), top=4, cue=(0,0,1)):
+            return diagnose(vertices, faces, anchors, [top], superior=cue)["candidates"][0]
+        self.assertEqual(result()["residual_mm"], [0,0])
+        shifted = v.copy()
+        shifted[4, 0] = 10
+        forward = result(vertices=shifted)["residual_mm"]
+        reverse = result(vertices=shifted, anchors=(1,0,3,2))["residual_mm"]
+        np.testing.assert_allclose(forward, [np.hypot(60,50)-np.hypot(40,50), 0])
+        np.testing.assert_allclose(reverse, -np.array(forward))
+        self.assertIsNone(result(top=5)["residual_mm"])
+        self.assertIsNone(result(cue=(0,1,1e-9))["residual_mm"])
+        # Fold the second arc into the superior half-space.
+        folded = v.copy()
+        folded[5] = [0,0,25]
+        self.assertIsNone(result(vertices=folded)["residual_mm"])
+        separate = np.vstack((v, v+[200,0,0]))
+        self.assertIsNone(result(vertices=separate, faces=np.vstack((f,f+6)), top=10)["residual_mm"])
+        self.assertIsNone(result(vertices=np.vstack((v, v[0])), anchors=(6,1,2,3))["residual_mm"])

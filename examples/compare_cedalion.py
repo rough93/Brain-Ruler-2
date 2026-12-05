@@ -44,6 +44,9 @@ def compare(path):
     apex = vertices[indices[4]]
     closed = diagnose(vertices, faces, indices[:4], indices[4:])
     assert closed["balance_status"] == "unresolved section topology"
+    selected = diagnose(vertices, faces, indices[:4], indices[4:], superior=[0, 0, 1])
+    assert selected["balance_status"] == "unique among tested candidates"
+    print("Cued closed residuals (mm):", selected["candidates"][0]["residual_mm"])
     # Explicit superior half of this generated mesh only; retain original vertices and faces.
     cap = faces[np.min(vertices[faces, 2], axis=1) >= -1e-8]
     upper = diagnose(vertices, cap, indices[:4], indices[4:])
