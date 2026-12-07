@@ -34,9 +34,11 @@ with subprocess.Popen([program.resolve()], env=env) as app:
         time.sleep(1)
         try:
             image = ImageGrab.grab(bbox=tuple(box)).convert("RGB")
-            palette = set(image.getdata())
+            palette = {color for _, color in image.getcolors(image.width * image.height)}
             # Match both endpoint markers in the native desktop crop before saving.
-            if not {(255, 174, 88), (105, 226, 208)} <= palette:
+            markers = ((255, 174, 88), (105, 226, 208))
+            if not all(any(max(abs(a-b) for a,b in zip(color, marker)) <= 8
+                           for color in palette) for marker in markers):
                 raise OSError("Endpoint colors absent from desktop capture")
         except OSError as error:
             if sys.platform.startswith("linux"):

@@ -467,6 +467,9 @@ def demo(check):
                         folder = Path(evidence)
                         with patch("tkinter.filedialog.asksaveasfilename", return_value=str(folder/"measurement.csv")):
                             head.export_button.invoke()
+                        scene.root.attributes("-topmost", True)
+                        scene.root.lift()
+                        scene.root.update()
                         x, y = scene.root.winfo_rootx(), scene.root.winfo_rooty()
                         box = [x, y, x + scene.root.winfo_width(), y + scene.root.winfo_height()]
                         tmp = folder/"bounds.tmp"
