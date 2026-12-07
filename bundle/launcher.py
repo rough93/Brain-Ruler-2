@@ -403,6 +403,13 @@ def demo(check):
                 eeg = viewer.eeg_preview
                 if not eeg.root.winfo_viewable() or len(eeg.canvas.find_withtag("site")) != 21:
                     raise RuntimeError("Synthetic EEG preview did not display 19 sites and two anchors")
+                if eeg.results["Cz"]["distance_mm"] != 20 or len(eeg.results) != 19:
+                    raise RuntimeError("Incorrect crown distance or synthetic site count")
+                eeg.selector.set("T8")
+                eeg.selector.event_generate("<<ComboboxSelected>>")
+                root.update()
+                if "12.023 mm" not in eeg.status.get() or not eeg.canvas.find_withtag("segment"):
+                    raise RuntimeError("Synthetic T8 measurement was not displayed")
                 if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
                     eeg.root.lift()
                     root.update()

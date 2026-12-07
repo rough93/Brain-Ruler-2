@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from measure import measure
-from synthetic_eeg import MARKS, cross_arc, peripheral_arc, reference_sites
+from synthetic_eeg import MARKS, cross_arc, peripheral_arc, reference_sites, site_distances
 from viewer import nested_head_surfaces
 
 
@@ -90,6 +90,24 @@ class SyntheticSites(unittest.TestCase):
                 self.assertLess(measure(xyz, self.vertices[faces], np.eye(4))["distance_mm"], 1e-9)
             with self.assertRaisesRegex(ValueError, "laterality"):
                 cross_arc(self.vertices, faces, right, mid, left, 1 if prefix == "F" else -1)
+
+    def test_inner_distances(self):
+        sites = self.compute()
+        (scalp, inner), faces = nested_head_surfaces()
+        results = site_distances(sites, scalp[faces], inner[faces])
+        self.assertEqual(set(results), set("Fp1 Fp2 F7 F3 Fz F4 F8 T7 C3 Cz C4 T8 P7 P3 Pz P4 P8 O1 O2".split()))
+        # Independent convex support certificate. At these known mesh vertices
+        # the source direction defines a supporting plane for every triangle.
+        for label, latitude, side in (("Cz", 90, 0), ("C3", 54, -1), ("T8", 18, 1)):
+            angle = np.deg2rad(latitude)
+            target = np.array([side*60*np.cos(angle), 0, 84*np.sin(angle)])
+            self.assertLess(np.linalg.norm(inner-target, axis=1).min(), 1e-10)
+            direction = sites[label]-target
+            self.assertLessEqual(np.max((inner-target)@direction), 1e-9)
+            np.testing.assert_allclose(results[label]["closest_point_mm"], target, atol=1e-9, rtol=0)
+            self.assertAlmostEqual(results[label]["distance_mm"], np.linalg.norm(direction), places=9)
+        with self.assertRaisesRegex(ValueError, "off the generated scalp"):
+            site_distances(dict(sites, Cz=[0, 0, 105]), scalp[faces], inner[faces])
 
     def test_wrong_branch_and_asymmetric_fixture(self):
         sites = self.compute()

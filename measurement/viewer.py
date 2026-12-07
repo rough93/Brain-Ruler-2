@@ -1001,8 +1001,8 @@ class Viewer:
 
     def open_eeg_preview(self):
         if self.eeg_preview is None or not self.eeg_preview.root.winfo_exists():
-            (scalp, _), faces = nested_head_surfaces()
-            self.eeg_preview = SyntheticEEGView(self.root, scalp, np.asarray(faces))
+            (scalp, inner), faces = nested_head_surfaces()
+            self.eeg_preview = SyntheticEEGView(self.root, scalp, inner, np.asarray(faces))
         self.eeg_preview.root.lift()
 
     def open_head_demo(self):
