@@ -4,7 +4,7 @@ This source-only prerequisite orders an already cut meridian and reports its hal
 
 Supply the full section graph clipped to the half-plane defined by the directed anchor chord and superior cue. Distinct connected mesh nodes must retain their identities; do not join nearby curves or discard inconvenient components. A single degree-one tip must match each mark within one source resolution in mm. The returned midpoint follows only the unbranched, certified chain between those tips. The original mark coordinates are preserved. Endpoint gaps expose the difference between marks and cut tips. The bound is numerical and carries no physical placement accuracy claim.
 
-Run `python -m unittest validation.cz_section.test_section` from the repository root. Tests cover symmetric and asymmetric generated meridians, a proper rigid transform, reversed edge storage, perturbed marks and invalid evidence, frames or topology. A later multi-start refinement must recut both meridians at its proposed solution, check both residuals and reject oscillation, iteration exhaustion and start disagreement. No Cz solver or montage is exposed here.
+Run `python -m unittest validation.cz_section.test_section` from the repository root. Tests cover symmetric and asymmetric generated meridians, a proper rigid transform, reversed edge storage, perturbed marks and invalid evidence, frames or topology.
 
 
 ### Cutting a closed indexed mesh
@@ -28,3 +28,31 @@ self-intersection or infer tissue identity.
 
 Run both focused suites with
 `python -m unittest validation.cz_section.test_section validation.cz_section.test_cutter`.
+
+### Simultaneous midpoint diagnostic
+
+Call `adaptive_cz` in `validation.cz_section.adaptive` with the same indexed
+mesh, face evidence, landmarks, frame IDs, right/anterior/superior axis rows
+and source resolution described above. All coordinates and tolerances are in
+physical mm. Supply exactly three finite crown cues separated pairwise by more
+than one source resolution. Relative to the four-mark centroid, each cue
+must lie within a quarter of the landmark span on each horizontal axis and
+within a quarter of the mesh crown height vertically. Cues define planes and
+may lie off the mesh. These bounds describe the tested initialization region.
+
+One full iteration cuts and matches Nz–Iz through the current cue, then
+LPA–RPA through that chain's half-length point. At the new LPA–RPA midpoint
+both cuts are independently repeated. The two residuals are Euclidean gaps
+to those recut half-length points, reported in Nz–Iz, LPA–RPA order. Both
+gaps and the full iteration displacement must each be at most 0.0001 mm by
+default. A repeated unresolved iterate, an invalid section, exhaustion of the
+25-iteration default, or any pair of final positions farther apart than the
+tolerance raises an error. Success returns three diagnostics in input order.
+This tests local numerical reproducibility from the supplied cues. Other
+basins and physical EEG accuracy remain untested.
+
+Run `python -m unittest validation.cz_section.test_adaptive`. The symmetric
+fixture converges to its analytic pole. On the asymmetric fixture the fixed
+planes give midpoints 3.451 mm apart. Reflection symmetry about the coronal
+plane makes the fixed left–right half-length point the adaptive solution:
+the sagittal cut through it has equal anterior and posterior halves.
