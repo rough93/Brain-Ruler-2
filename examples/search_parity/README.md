@@ -24,3 +24,21 @@ value of its signed triangle distance.
 Record the runtime and outputs of both commands before claiming execution
 parity. These inputs bypass tissue segmentation, cropped voxel indexing,
 hull creation, EEG mapping and interactive selection.
+
+## Observed native MATLAB result
+
+On the standard GitHub-hosted Ubuntu 22.04 runner, MATLAB
+24.2.0.3361896 (R2024b Update 10, GLNXA64) executed the original
+`direct_search.m` and `inverse_search.m` with the repository's
+`point2trimesh.m`. The Python CLI and MATLAB checks both passed at
+`e28bf322403e36c802d4f0896c4fa1f915233843`.
+[Execution log](https://github.com/rough93/Brain-Ruler-2/actions/runs/47860986546/job/146774717234)
+
+| Witness | MATLAB nearest XYZ (mm) | MATLAB absolute distance (mm, printed) |
+|---|---|---:|
+| Direct, face interior | (6, 0, 8) | 10 |
+| Inverse, face interior | (0, 0, 0) | 10 |
+| Direct, finite edge | (6, −5, 8) | 10.44030651 |
+
+The assertions used the full-precision values before printing. This establishes
+agreement for the three supplied queries in one common physical frame.
