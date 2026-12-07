@@ -23,7 +23,7 @@ for role in ("scalp", "brain"):
     world = nib.affines.apply_affine(affine, full_vertices)
     i, j, k = full_vertices.T
     np.testing.assert_array_equal(world, np.column_stack((100-1.5*j, -40+2*i, 12+3*k)))
-    np.savez(folder/f"{role}.npz", vertices=world, faces=faces, role=role,
+    np.savez(folder/f"{role}.npz", vertices=world, faces=faces, role={"scalp": "scalp", "brain": "pial"}[role],
              space="NIfTI-RAS+-mm", reference_sha256=digest, xform_code=1)
 
 for role, start, end in (("scalp", 57, 51), ("pial", 51, 57)):
