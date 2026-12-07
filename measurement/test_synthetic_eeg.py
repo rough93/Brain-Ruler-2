@@ -134,3 +134,31 @@ class SyntheticSites(unittest.TestCase):
         self.vertices = np.vstack((self.vertices, MARKS["Nz"]))
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             self.compute()
+
+
+class ShadedScalpTests(unittest.TestCase):
+    def test_depth_rotation_and_wireframe(self):
+        import tkinter as tk
+        from synthetic_eeg import SyntheticEEGView
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(str(exc))
+        self.addCleanup(root.destroy)
+        (v,inner), faces = nested_head_surfaces()
+        scene = SyntheticEEGView(root, v, inner, faces)
+        root.update()
+        original = {name:p.copy() for name,p in scene.sites.items()}
+        for pitch, crown_visible in ((-np.pi/2, True), (np.pi/2, False)):
+            scene.pitch = pitch
+            scene.draw()
+            self.assertEqual(scene.site_visible(scene.sites["Cz"]), crown_visible)
+            self.assertEqual(bool(scene.canvas.find_withtag("segment")), crown_visible)
+            labels = {scene.canvas.itemcget(i,"text") for i in scene.canvas.find_withtag("site-label")}
+            self.assertEqual("Cz" in labels, crown_visible)
+            self.assertTrue(all(scene.canvas.type(i) == "polygon" for i in scene.canvas.find_withtag("scalp")))
+        scene.solid.set(False)
+        scene.draw()
+        self.assertEqual(scene.canvas.type(scene.canvas.find_withtag("scalp")[0]), "line")
+        for name,p in original.items():
+            np.testing.assert_array_equal(scene.sites[name],p)

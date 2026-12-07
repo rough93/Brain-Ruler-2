@@ -149,11 +149,8 @@ class SyntheticEEGView(Native3D):
     def __init__(self, parent, vertices, inner, faces):
         self.sites = reference_sites(vertices, faces, MARKS, frame="synthetic RAS+ mm")
         self.results = site_distances(self.sites, vertices[faces], inner[faces])
-        super().__init__(parent, {"scalp": vertices[faces]}, endpoint_labels=("Site", "Inner"),
-                         caption="Scalp to synthetic target surface · straight-line 3D distance in mm · Fpz/Oz are anchors")
-        self.scale = 1.6
-        self.pitch = -1.25
-        self.yaw = 0
+        super().__init__(parent, {"scalp": vertices[faces]}, shaded_scalp=True, endpoint_labels=("", "Inner"),
+                         caption="Projected segment to inner synthetic target surface · distance measured in 3D · Fpz/Oz are anchors")
         self.canvas.configure(width=640, height=440)
         self.root.title("Synthetic 10–20 preview · 19 sites + 2 anchors")
         controls = ttk.Frame(self.root)
@@ -172,6 +169,10 @@ class SyntheticEEGView(Native3D):
                 row=i//4, column=i%4, sticky="w")
 
 
+    def reset(self):
+        self.yaw, self.pitch, self.scale = 0., -1.25, 1.6
+        self.draw()
+
     def select_site(self, event=None):
         label = self.selector.get()
         target = self.results[label]["closest_point_mm"]
@@ -183,10 +184,14 @@ class SyntheticEEGView(Native3D):
         if self.points is not None:
             label = self.selector.get()
             source, target = (", ".join(f"{x:.2f}" for x in point) for point in self.points)
+            visibility = "" if self.site_visible(self.points[0]) else " · site behind scalp"
             self.status.set(f"{label} ({source}) → Inner ({target}) · synthetic RAS+ mm"
-                            f" · {self.results[label]['distance_mm']:.3f} mm")
+                            f" · {self.results[label]['distance_mm']:.3f} mm{visibility}")
 
         for label, point in self.sites.items():
+            if not self.site_visible(point):
+                continue
             x, y = self.project(point)
             self.canvas.create_oval(x-4, y-4, x+4, y+4, fill="#ffe18a", outline="", tags="site")
-            self.canvas.create_text(x+7, y, text=label, anchor="w", fill="white", tags="site-label")
+            self.canvas.create_text(x+7, y, text=label, anchor="w", fill="#182531" if self.solid.get() and self.visible["scalp"].get() else "white",
+                                    font=("TkDefaultFont", 10, "bold"), tags="site-label")
