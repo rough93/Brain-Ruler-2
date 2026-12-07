@@ -351,3 +351,9 @@ used only to construct the sites. Fpz and Oz remain visible anchors. The
 distance uses the full inner triangles in the common synthetic RAS+ frame
 and requires a unique nearest point. Crown and lateral tests use independent
 supporting-plane witnesses on the convex fixture.
+
+In the registered montage results window, **View accepted sites on scalp…**
+opens the loaded scalp in 3D with the accepted input positions and labels.
+Drag to rotate and reveal hidden sites. The display may simplify dense scalp
+meshes. Marker visibility is checked against the original triangles. Replacing
+the montage or loading another native session closes the previous overlay.

@@ -89,12 +89,16 @@ class Native3D:
             self.canvas.create_polygon(*xy[i].ravel(), fill=color, outline=color, tags="scalp")
         return triangles
 
-    def site_visible(self, point):
+    def site_visible(self, point, bounds=None):
         if self.depth_faces is None:
             return True
         # Interpolate camera depth where the marker ray intersects each projected face.
         p = (point-self.center) @ self.camera_axes().T
-        a, b, c = self.depth_faces.transpose(1,0,2)
+        faces = self.depth_faces
+        if bounds is not None:
+            low, high = bounds
+            faces = faces[((low <= p[:2]+1e-8) & (high >= p[:2]-1e-8)).all(axis=1)]
+        a, b, c = faces.transpose(1,0,2)
         u, v, d = b-a, c-a, p-a
         det = u[:,0]*v[:,1]-u[:,1]*v[:,0]
         valid = abs(det)>1e-12
@@ -124,3 +128,60 @@ class Native3D:
                 self.canvas.create_oval(x-4,y-4,x+4,y+4,fill=color,outline="")
                 self.canvas.create_text(x+7,y,anchor="w",text=label,fill=color)
             self.status.set(f"3D distance   {np.linalg.norm(self.points[1]-self.points[0]):.3f} mm")
+
+
+def display_scalp(triangles, limit=5000):
+    """Cluster vertices for display only, keeping a bounded Tk polygon count."""
+    if len(triangles) <= limit:
+        return triangles
+    xyz = triangles.reshape(-1, 3)
+    low = xyz.min(axis=0)
+    span = np.ptp(xyz, axis=0).max()
+    for divisions in (48, 32, 24, 16, 8, 4):
+        cells = np.floor((xyz-low)*(divisions/span)).astype(int)
+        stride = divisions+1
+        keys = (cells[:,0]*stride + cells[:,1])*stride + cells[:,2]
+        _, ids = np.unique(keys, return_inverse=True)
+        ids = ids.reshape(-1)
+        faces = ids.reshape(-1, 3)
+        keep = ((faces[:,0] != faces[:,1]) & (faces[:,1] != faces[:,2]) &
+                (faces[:,2] != faces[:,0]))
+        faces = faces[keep]
+        if len(faces) <= limit:
+            break
+    if not len(faces) or len(faces) > limit:
+        raise ValueError("Cannot simplify this scalp for a shaded display")
+    count = np.bincount(ids)
+    centers = np.column_stack([np.bincount(ids, weights=col)/count for col in xyz.T])
+    return centers[faces]
+
+
+class RegisteredScalpView(Native3D):
+    def __init__(self, parent, scalp, sites, source_witnesses):
+        self.source_witnesses = source_witnesses
+        self.sites = sites
+        self.original_scalp = scalp
+        display = display_scalp(scalp)
+        caption = "Accepted registered electrode XYZ · NIfTI RAS+ mm"
+        if display is not scalp:
+            caption += " · simplified display surface"
+        super().__init__(parent, {"scalp": display}, shaded_scalp=True, caption=caption)
+        self.root.title("Registered montage · scalp overlay")
+
+    def draw(self):
+        super().draw()
+        shown = 0
+        if self.visible["scalp"].get():
+            if self.original_scalp is not self.scalp_faces:
+                self.depth_faces = (self.original_scalp-self.center) @ self.camera_axes().T
+            xy = self.depth_faces[:,:,:2]
+            bounds = xy.min(axis=1), xy.max(axis=1)
+            for name, point in self.sites.items():
+                if self.site_visible(self.source_witnesses[name], bounds):
+                    x,y = self.project(point)
+                    self.canvas.create_oval(x-4,y-4,x+4,y+4,fill="#ffe18a",tags="site")
+                    label = self.canvas.create_text(x+7,y,text=name,anchor="w",fill="white",tags="site-label")
+                    box = self.canvas.create_rectangle(*self.canvas.bbox(label),fill="#243341",outline="")
+                    self.canvas.tag_lower(box,label)
+                    shown += 1
+        self.status.set(f"{shown} visible of {len(self.sites)} accepted sites")
