@@ -55,7 +55,13 @@ def generate(folder):
                   mesh_sha256=hashlib.sha256(mesh.read_bytes()).hexdigest(),
                   surface_marks={k:dict(vertex_zero_based=int(i),xyz=v[i].tolist())
                                  for k,i in {**anchors,**targets,"superior":v[:,2].argmax()}.items()},
-                  nominal_base_marks=keys, scale_bar_A_to_B_mm=50)
+                  nominal_base_marks=keys, nominal_datum_spacing_A_to_B_mm=50,
+                  capture_scale_check=dict(reference="separate independently measured 50 mm bar",
+                                           comparison="captured endpoint distance in mm versus measured length"),
+                  registration=dict(fit_marks=["registration_A", "registration_B", "registration_C"],
+                                    transform="rigid", scale=1, rotation_determinant=1,
+                                    score_mark="held_out_D", score="Euclidean residual in mm",
+                                    maximum_residual_mm=1))
     (operator/"layout.json").write_text(json.dumps(layout,indent=2))
     paths = {t:{k:[p.tolist() for p in legs] for k,legs in routes(v,faces,anchors,i).items()}
              for t,i in targets.items()}
