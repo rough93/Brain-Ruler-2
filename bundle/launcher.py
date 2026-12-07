@@ -31,6 +31,12 @@ def check_montage(native, folder, capture=None):
             or window.table.set(items[1], "Status") != "Rejected"
             or "off the source" not in window.table.set(items[1], "Reason")):
         raise RuntimeError("Montage row display failed")
+    window.overlay_button.invoke()
+    window.root.update()
+    overlay = window.overlay
+    if set(overlay.sites) != {"Synthetic A"} or not overlay.root.winfo_viewable():
+        raise RuntimeError("Registered overlay did not isolate accepted sites")
+    np.testing.assert_array_equal(overlay.sites["Synthetic A"], doc["electrodes"][0]["xyz_mm"])
     output = Path(folder, "montage.csv")
     with patch("tkinter.filedialog.asksaveasfilename", return_value=str(output)):
         window.export_button.invoke()
@@ -47,6 +53,8 @@ def check_montage(native, folder, capture=None):
     path.write_text(json.dumps(doc))
     with patch("tkinter.filedialog.askopenfilename", return_value=str(path)):
         window.open()
+    if overlay.root.winfo_exists() or not window.overlay_button.instate(["disabled"]):
+        raise RuntimeError("Rejected montage left a stale scalp overlay")
     if (window.table.get_children() or window.records is not None or
             not window.export_button.instate(["disabled"]) or "frames differ" not in window.status.get()):
         raise RuntimeError("Mismatched montage left stale results")
