@@ -450,6 +450,30 @@ def demo(check):
                                    env=env, check=True, timeout=15)
                 check_pial_pair(inspect, folder)
             else:
+                # Opt-in CI observer for the ordinary no-argument event loop.
+                evidence = os.environ.get("BR2_TEST_NATIVE_WINDOW")
+                if evidence:
+                    def exercise_window():
+                        viewer.head_demo_button.invoke()
+                        head = viewer.head_demo
+                        scene = head.scene
+                        scene.root.geometry("+30+30")
+                        scene.root.lift()
+                        scene.root.update()
+                        if not scene.root.winfo_viewable() or not all(
+                                scene.canvas.find_withtag(tag) for tag in ("scalp", "pial", "segment")):
+                            raise RuntimeError("3D window or measured geometry missing")
+                        np.testing.assert_allclose(head.endpoints, [[0, 0, 104], [0, 0, 84]], atol=1e-8)
+                        folder = Path(evidence)
+                        with patch("tkinter.filedialog.asksaveasfilename", return_value=str(folder/"measurement.csv")):
+                            head.export_button.invoke()
+                        x, y = scene.root.winfo_rootx(), scene.root.winfo_rooty()
+                        box = [x, y, x + scene.root.winfo_width(), y + scene.root.winfo_height()]
+                        tmp = folder/"bounds.tmp"
+                        tmp.write_text(json.dumps(box))
+                        tmp.rename(folder/"bounds.json")
+
+                    root.after(300, exercise_window)
                 root.mainloop()
         finally:
             if check:
