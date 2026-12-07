@@ -286,7 +286,7 @@ Metadata review only. The public release mirrors two archives. MNE identifies th
 
 The FreeSurfer downloading agreement covers data and conditions use on acceptance. This review found neither existing authorization under those terms nor separate data-specific permission covering this subject and the MNE BEM addition. The archives were therefore left unopened. The frame and geometry footer of the outer skin, its smoothing and closure, MRI alignment, and bidirectional endpoints remain unverified. BEM membership alone establishes no tape-navigation coverage. Revisit when documented permission covers both inputs. [FreeSurfer downloading agreement, Part B](https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense)
 
-### Synthetic 10–20 preview (6 sites)
+### Synthetic 10–20 preview (14 sites + 2 anchors)
 
 The main viewer opens a separate, rotatable scalp-only window for the shipped
 symmetric faceted ellipsoid. Fpz/Fz/Pz/Oz lie at 10/30/70/90% of the superior
@@ -304,6 +304,34 @@ around ears. The synthetic anchors are designed preauricular reference points.
 The [six-control comparator](https://github.com/rough93/Brain-Ruler-2/pull/26)
 uses a sphere and a spline comparison; no Cedalion code or dependencies ship.
 Uploaded anatomy and registered montage measurements have separate workflows.
-The legacy table still prints O2 twice. Before adding peripheral sites, fix
-the intended label/alias list and independently check the lateral arc planes
-through Fpz, T7/T8 and Oz against reference coordinates and laterality.
+The original MATLAB table prints O2 twice.
+
+The peripheral arc on each side runs from Fpz through T7 (left) or T8
+(right) to Oz. T7/T8 are at 10/90% of the superior preauricular section.
+A plane through those three feet defines each cut. The ordered branch must
+lie on the declared side and bisect at its temporal foot. Fp1/F7/P7/O1
+and Fp2/F8/P8/O2 use 10/30/70/90% of their respective half-circumferences.
+The independent test intersects each plane with the nine known longitude
+edges of the fixture's first upper band, then accumulates the eight straight
+distances across its planar trapezoids. All eight markers agree within
+1e-9 mm and lie on the original triangles to that tolerance.
+
+Using the same three exact input feet per side, Cedalion v26.5.0's
+`_intersect_mesh_with_triangle` with VTK 9.4.2 returned spline samples
+0.061/0.882/0.799/1.154 mm and 0.083/0.489/0.985/0.461 mm from the
+left and right polygonal results, respectively (anterior to posterior).
+This isolates its 0.5 mm spline subdivision, ordering and sample selection
+from differences in how the two methods derive the feet. It supplies no
+physical accuracy threshold.
+
+The preview counts 14 of the classic 19 scalp sites. Fpz and Oz are
+separately displayed construction anchors. Historical T3/T4 correspond
+to T7/T8, and T5/T6 to P7/P8. Ear and reference electrodes are outside
+this count. [ACNS Guideline 1, §2.3](https://doi.org/10.1097/WNP.0000000000000308)
+and [Guideline 3, longitudinal montage tables](https://www.acns.org/UserFiles/file/Guideline3-ProposalforStandardMontagestobeUsedinClinicalEEG.pdf).
+
+The five outstanding classic sites are F3/F4, P3/P4 and Cz. Verify the
+frontal/parietal cross-arcs independently and check a uniquely coincident
+midpoint before counting Cz. On the separate asymmetric tape fixture the
+reported central half-points are 3.451 mm apart. The test here deliberately
+stretches one upper arc and requires rejection rather than averaging.

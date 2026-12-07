@@ -1,4 +1,4 @@
-"""Six arc-fraction controls for the shipped symmetric, synthetic RAS+ head."""
+"""Arc-fraction controls for the shipped symmetric, synthetic RAS+ head."""
 from tkinter import ttk
 
 import numpy as np
@@ -14,6 +14,47 @@ else:
 # Designed fixture marks (mm), not estimated anatomy or ear junctions.
 MARKS = {"Nz": (0, 88, 0), "Iz": (0, -88, 0),
          "LPA": (-72, 0, 0), "RPA": (72, 0, 0)}
+
+
+def along(curve, fraction):
+    lengths = np.r_[0., np.cumsum(np.linalg.norm(np.diff(curve, axis=0), axis=1))]
+    return np.array([np.interp(fraction * lengths[-1], lengths, axis) for axis in curve.T])
+
+
+def insert_edge_anchor(vertices, faces, point):
+    """Subdivide the two incident faces at a known interior edge point, preserving their geometry."""
+    edges = np.unique(np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0)
+    starts, ends = vertices[edges].transpose(1, 0, 2)
+    delta = ends - starts
+    t = np.sum((point - starts) * delta, axis=1) / np.sum(delta * delta, axis=1)
+    residual = np.linalg.norm(starts + t[:, None]*delta - point, axis=1)
+    hits = edges[(residual < 1e-8) & (t > 0) & (t < 1)]
+    if len(hits) != 1:
+        raise ValueError("Missing or ambiguous peripheral foot edge")
+    a, b = hits[0]
+    incident = np.any(faces == a, axis=1) & np.any(faces == b, axis=1)
+    if incident.sum() != 2:
+        raise ValueError("Nonmanifold peripheral foot")
+    index = len(vertices)
+    parts = []
+    for face in faces[incident]:
+        other, = face[(face != a) & (face != b)]
+        i = list(face).index(other)
+        parts.extend(((other, face[(i+1)%3], index), (other, index, face[(i+2)%3])))
+    return np.vstack((vertices, point)), np.vstack((faces[~incident], parts)), index
+
+
+def peripheral_arc(vertices, faces, front, back, via, side):
+    normal = np.cross(back-front, via-front)
+    if side not in (-1, 1) or side*via[0] <= 0:
+        raise ValueError("Incorrect temporal side")
+    vertices, faces, first = insert_edge_anchor(vertices, faces, front)
+    vertices, faces, last = insert_edge_anchor(vertices, faces, back)
+    curve = upper_section(vertices, faces, first, last, plane_normal=normal,
+                          superior=[side, 0, 0])
+    if np.linalg.norm(along(curve, .5) - via) > 1e-8:
+        raise ValueError("Peripheral arc does not bisect at the named temporal foot")
+    return curve
 
 
 def reference_sites(vertices, faces, marks, *, frame):
@@ -32,16 +73,18 @@ def reference_sites(vertices, faces, marks, *, frame):
     sites = {}
     for start, end, normal, fractions in (
         ("Nz", "Iz", [1, 0, 0], {"Fpz": .1, "Fz": .3, "Pz": .7, "Oz": .9}),
-        ("LPA", "RPA", [0, 1, 0], {"C3": .3, "C4": .7}),
+        ("LPA", "RPA", [0, 1, 0], {"T7": .1, "C3": .3, "C4": .7, "T8": .9}),
     ):
         arc = upper_section(vertices, faces, ids[start], ids[end], plane_normal=normal,
                             superior=[0, 0, 1])
-        length = np.r_[0., np.cumsum(np.linalg.norm(np.diff(arc, axis=0), axis=1))]
-        def along(fraction):
-            return np.array([np.interp(fraction*length[-1], length, axis) for axis in arc.T])
-        if not np.allclose(along(.5), [0, 0, 104], atol=1e-8, rtol=0):
+        if not np.allclose(along(arc, .5), [0, 0, 104], atol=1e-8, rtol=0):
             raise ValueError("Expected both superior arc midpoints at the fixture apex")
-        sites.update((label, along(fraction)) for label, fraction in fractions.items())
+        sites.update((label, along(arc, fraction)) for label, fraction in fractions.items())
+    for side, temporal, labels in ((-1, "T7", ("Fp1", "F7", "P7", "O1")),
+                                   (1, "T8", ("Fp2", "F8", "P8", "O2"))):
+        curve = peripheral_arc(vertices, np.asarray(faces), sites["Fpz"], sites["Oz"],
+                               sites[temporal], side)
+        sites.update((label, along(curve, f)) for label, f in zip(labels, (.1, .3, .7, .9)))
     return sites
 
 
@@ -49,17 +92,18 @@ class SyntheticEEGView(Native3D):
     def __init__(self, parent, vertices, faces):
         self.sites = reference_sites(vertices, faces, MARKS, frame="synthetic RAS+ mm")
         super().__init__(parent, {"scalp": vertices[faces]},
-                         caption="Generated scalp only · six upper-arc sites · no cortical target")
-        self.root.title("Synthetic 10–20 preview · Six scalp sites")
+                         caption="Generated scalp only · 14 classic sites + Fpz/Oz construction anchors · no cortical target")
+        self.scale = 1.45
+        self.root.title("Synthetic 10–20 preview · 14 sites + 2 anchors")
         table = ttk.Frame(self.root, padding=6)
         table.pack()
         for i, (name, xyz) in enumerate(self.sites.items()):
-            text = f"{name}   " + ", ".join(f"{x:.1f}" for x in xyz)
-            ttk.Label(table, text=text, padding=3).grid(row=i//2, column=i%2, sticky="w")
+            text = f"{name}   " + ", ".join(f"{0 if abs(x) < .05 else x:.1f}" for x in xyz)
+            ttk.Label(table, text=text, padding=3).grid(row=i//4, column=i%4, sticky="w")
 
     def draw(self):
         super().draw()
-        self.status.set("Synthetic 10–20 subset · XYZ in RAS+ mm")
+        self.status.set("Synthetic 10-20 subset · XYZ in RAS+ mm")
         for label, point in self.sites.items():
             x, y = self.project(point)
             self.canvas.create_oval(x-4, y-4, x+4, y+4, fill="#ffe18a", outline="", tags="site")
