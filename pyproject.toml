@@ -21,6 +21,7 @@ only-include = [
     "measurement/measure.py",
     "measurement/native_surface.py",
     "measurement/native_3d.py",
+    "measurement/synthetic_eeg.py",
     "measurement/upper_section.py",
     "measurement/route_scene.py",
     "measurement/route_phantom.py",

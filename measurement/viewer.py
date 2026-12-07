@@ -17,6 +17,7 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 if __package__:
+    from .synthetic_eeg import SyntheticEEGView
     from .route_scene import RouteScene
     from .native_3d import Native3D
     from .convert_freesurfer import convert, digest as file_digest
@@ -26,6 +27,7 @@ if __package__:
     from .arc_demo import ArcDemo
     from .nifti_measure import aligned, boundary, load_mask_grid, load_volume, measure_pair, surface_mask, validate_head_extent
 else:  # Direct source-script entry point
+    from synthetic_eeg import SyntheticEEGView
     from route_scene import RouteScene
     from native_3d import Native3D
     from convert_freesurfer import convert, digest as file_digest
@@ -918,6 +920,10 @@ class Viewer:
         self.route_scene = None
         self.route_button = ttk.Button(frame, text="Synthetic 3D four-landmark tracks…", command=self.open_tracks)
         self.route_button.pack(anchor="w")
+        self.eeg_preview = None
+        self.eeg_preview_button = ttk.Button(frame, text="Synthetic 10–20 preview (6 sites)…",
+                                             command=self.open_eeg_preview)
+        self.eeg_preview_button.pack(anchor="w")
         self.head_demo_window = None
         self.head_demo_button = ttk.Button(frame, text="Open synthetic 3D head (20 mm)",
                                            command=self.open_head_demo)
@@ -992,6 +998,12 @@ class Viewer:
         if self.route_scene is None or not self.route_scene.root.winfo_exists():
             self.route_scene = RouteScene(self.root)
         self.route_scene.root.lift()
+
+    def open_eeg_preview(self):
+        if self.eeg_preview is None or not self.eeg_preview.root.winfo_exists():
+            (scalp, _), faces = nested_head_surfaces()
+            self.eeg_preview = SyntheticEEGView(self.root, scalp, np.asarray(faces))
+        self.eeg_preview.root.lift()
 
     def open_head_demo(self):
         if self.head_demo_window is None or not self.head_demo_window.winfo_exists():

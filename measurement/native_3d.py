@@ -70,7 +70,7 @@ class Native3D:
     def draw(self):
         self.canvas.delete("all")
         for role, color in (("scalp", "#84abcd"), ("pial", "#d996bb")):
-            if self.visible[role].get():
+            if role in self.visible and self.visible[role].get():
                 for edge in self.project(self.edges[role]):
                     self.canvas.create_line(*edge.ravel(), fill=color, tags=role)
         self.status.set("Awaiting measurement")

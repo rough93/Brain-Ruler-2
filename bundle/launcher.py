@@ -398,6 +398,17 @@ def demo(check):
                     root.update()
                     subprocess.run(["import", "-window", str(scene.root.winfo_id()), "synthetic-3d-head.png"],
                                    env=env, check=True, timeout=15)
+                viewer.eeg_preview_button.invoke()
+                root.update()
+                eeg = viewer.eeg_preview
+                if not eeg.root.winfo_viewable() or len(eeg.canvas.find_withtag("site")) != 6:
+                    raise RuntimeError("Synthetic EEG preview did not display six sites")
+                if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
+                    eeg.root.lift()
+                    root.update()
+                    subprocess.run(["import", "-window", str(eeg.root.winfo_id()), "synthetic-eeg-sites.png"],
+                                   env=env, check=True, timeout=15)
+                eeg.root.destroy()
                 viewer.route_button.invoke()
                 root.update()
                 tracks = viewer.route_scene
