@@ -5,7 +5,7 @@ Proposed protocol. No physical measurements have been collected. The pilot asses
 ## Fixture and independent reference
 
 1. Print a rigid, matte, life-size closed shell from the synthetic asymmetric fixture in Brain-Ruler-2 commit 9b5367c. Preserve millimeters. Mount it on a keyed base with three noncollinear registration markers outside the measurement area. Mark the four fixture anchors, a superior dot and two coded crown targets on opposite sides. Include the demo target and its lateral reflection on the asymmetric surface. Record exact target vertex IDs, CAD file hash, printer settings and scale. Use a removable thin marking film with a documented thickness.
-2. Check caliper spans in three axes against CAD and digitize the visible markers with a calibrated tracked stylus or calibrated multiview imaging. Verify reconstruction on a separate 50 mm check bar and a held-out base marker. Require span errors ≤1 mm and held-out registration error ≤1 mm. Stop and correct the fixture if these checks fail.
+2. Check caliper spans in three axes against CAD and digitize the visible markers with a calibrated tracked stylus or calibrated multiview imaging. Capture a separate, independently measured 50 mm reference bar. Compare its captured endpoint separation in mm with its independently measured length to check the capture scale. Register the capture to CAD using only A/B/C with a rigid rotation and translation (unit scale, determinant +1). Exclude D from the fit and score its Euclidean residual in mm against its nominal location. Require span errors ≤1 mm and held-out registration error ≤1 mm. Stop and correct the fixture if these checks fail.
 3. An independent reference maker uses the keyed base and a calibrated plane laser. For each origin-target combination, align the first sheet of light through the center and the selected pair's meridian. Align a second sheet through the center and target, parallel to the other horizontal anchor axis. Use a gimbal and known base coordinates. Check each plane at three noncollinear jig marks within 1 mm. Digitize both superior light traces and their common turn at intervals ≤2 mm; repeat after resetting the jig. Require repeat turn separation and per-leg length difference ≤1 mm. Freeze reference traces before viewing app results. Use increasingly fine samples until each length changes by ≤0.5 mm. Remove all reference traces before operator trials.
 
 ## Blinded trials
@@ -24,8 +24,7 @@ From the repository root with NumPy and SciPy installed, run
 `python -m examples.tape_fixture.fixture generate /tmp/tape-kit` into a new directory.
 The operator folder contains a nominal closed OBJ exterior plus a JSON marking layout
 in mm. OBJ readers may require manual unit selection. Nominal spans are 134 × 176 ×
-208 mm. A/B/C specify an asymmetric base registration triangle; A–B is the 50 mm
-scale check. D is held out. Base marks are coordinates for a separately made jig.
+208 mm. A/B/C specify an asymmetric base registration triangle; The printed A–B spacing of 50 mm is nominal datum spacing only and cannot calibrate the capture. The separate reference bar is external to the kit. D is held out and scored after rigid registration. Base marks are coordinates for a separately made jig.
 Wall thickness, base mounting, shrinkage and marking hardware remain fabrication work.
 The assessor folder contains ordered nominal app traces for eight routes and the blank
 coded trial roster. Keep assessor files from operators. Nominal traces may be used
