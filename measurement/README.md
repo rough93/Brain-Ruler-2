@@ -285,3 +285,25 @@ The converter checks the surface footer against the FreeSurfer reference and req
 Metadata review only. The public release mirrors two archives. MNE identifies the subject files as FreeSurfer 6 fsaverage. Its root manifest lists the full-resolution surface candidates `fsaverage/surf/lh.pial` and `rh.pial`, and the scanner-reference candidate `fsaverage/mri/orig.mgz`. The separate BEM manifest lists `bem/outer_skin.surf`. [Release](https://github.com/mne-tools/mne-data/releases/tag/fsaverage-1.0) · [Fetcher documentation](https://mne.tools/stable/generated/mne.datasets.fetch_fsaverage.html) · [Subject manifest](https://github.com/mne-tools/mne-python/blob/main/mne/datasets/_fsaverage/root.txt) · [BEM manifest](https://github.com/mne-tools/mne-python/blob/main/mne/datasets/_fsaverage/bem.txt)
 
 The FreeSurfer downloading agreement covers data and conditions use on acceptance. This review found neither existing authorization under those terms nor separate data-specific permission covering this subject and the MNE BEM addition. The archives were therefore left unopened. The frame and geometry footer of the outer skin, its smoothing and closure, MRI alignment, and bidirectional endpoints remain unverified. BEM membership alone establishes no tape-navigation coverage. Revisit when documented permission covers both inputs. [FreeSurfer downloading agreement, Part B](https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense)
+
+### Synthetic 10–20 preview (6 sites)
+
+The main viewer opens a separate, rotatable scalp-only window for the shipped
+symmetric faceted ellipsoid. Fpz/Fz/Pz/Oz lie at 10/30/70/90% of the superior
+nasion-to-inion section. C3/C4 lie at 30/70% of the superior left-to-right
+preauricular section. Both half-length points must coincide with the known
+apex. Lengths follow world-mm triangle sections; markers interpolate within
+those sections. The independent test constructs the designed polygonal
+meridians directly from the ellipsoid radii and angular sampling.
+
+These fractions follow the corresponding subset of
+[Cedalion v26.5.0](https://github.com/ibs-lab/cedalion/blob/v26.5.0/src/cedalion/geometry/landmarks.py#L293-L325).
+On this symmetric fixture, T7/T8 delimit the middle 80% of the same section;
+2/8 and 6/8 of that interval give C3/C4. Cedalion cautions about distances
+around ears. The synthetic anchors are designed preauricular reference points.
+The [six-control comparator](https://github.com/rough93/Brain-Ruler-2/pull/26)
+uses a sphere and a spline comparison; no Cedalion code or dependencies ship.
+Uploaded anatomy and registered montage measurements have separate workflows.
+The legacy table still prints O2 twice. Before adding peripheral sites, fix
+the intended label/alias list and independently check the lateral arc planes
+through Fpz, T7/T8 and Oz against reference coordinates and laterality.

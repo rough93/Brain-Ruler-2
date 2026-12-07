@@ -145,6 +145,7 @@ jobs:
             ${{ runner.temp }}/synthetic-montage-demo.png
             ${{ runner.temp }}/converted-surfaces.png
             ${{ runner.temp }}/off-slice-example.png
+            ${{ runner.temp }}/synthetic-eeg-sites.png
             ${{ runner.temp }}/synthetic-3d-head.png
             ${{ runner.temp }}/four-origin-tracks.png
             ${{ runner.temp }}/pial-inspection.png
