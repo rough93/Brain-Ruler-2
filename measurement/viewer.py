@@ -921,7 +921,7 @@ class Viewer:
         self.route_button = ttk.Button(frame, text="Synthetic 3D four-landmark tracks…", command=self.open_tracks)
         self.route_button.pack(anchor="w")
         self.eeg_preview = None
-        self.eeg_preview_button = ttk.Button(frame, text="Synthetic 10–20 preview (14 sites + 2 anchors)…",
+        self.eeg_preview_button = ttk.Button(frame, text="Synthetic 10–20 preview (19 sites + 2 anchors)…",
                                              command=self.open_eeg_preview)
         self.eeg_preview_button.pack(anchor="w")
         self.head_demo_window = None

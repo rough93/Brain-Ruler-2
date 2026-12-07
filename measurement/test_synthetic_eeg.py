@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from measure import measure
-from synthetic_eeg import MARKS, peripheral_arc, reference_sites
+from synthetic_eeg import MARKS, cross_arc, peripheral_arc, reference_sites
 from viewer import nested_head_surfaces
 
 
@@ -17,7 +17,7 @@ class SyntheticSites(unittest.TestCase):
     def test_independent_polygonal_meridian_oracle(self):
         sites = self.compute()
         repeat = self.compute()
-        self.assertEqual(set(sites), set("Fpz Fz Pz Oz C3 C4 T7 T8 Fp1 F7 P7 O1 Fp2 F8 P8 O2".split()))
+        self.assertEqual(set(sites), set("Fpz Fz Pz Oz C3 C4 T7 T8 Cz F3 F4 P3 P4 Fp1 F7 P7 O1 Fp2 F8 P8 O2".split()))
         for label, radius, axis, sign, fraction in (
             ("Fpz", 88, 1, 1, .1), ("Fz", 88, 1, 1, .3),
             ("Pz", 88, 1, -1, .3), ("Oz", 88, 1, -1, .1),
@@ -64,6 +64,32 @@ class SyntheticSites(unittest.TestCase):
                 self.assertGreater(side*sites[label][0], 0)
                 self.assertLess(measure(sites[label], self.vertices[self.faces], np.eye(4))["distance_mm"], 1e-9)
                 np.testing.assert_array_equal(sites[label], self.compute()[label])
+
+    def test_cross_arc_edge_oracle(self):
+        sites = self.compute()
+        np.testing.assert_allclose(sites["Cz"], [0, 0, 104], atol=1e-9, rtol=0)
+        faces = np.asarray(self.faces)
+        edges = np.unique(np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0)
+        a, b = self.vertices[edges].transpose(1, 0, 2)
+        # On this convex fixture each upper cross-arc is a graph over RAS X.
+        # Enumerate plane crossings and sort by X, independently of face
+        # subdivision, graph traversal, and superior-branch selection.
+        for prefix in ("F", "P"):
+            left, mid, right = (sites[prefix+s] for s in ("7", "z", "8"))
+            normal = np.cross(right-left, mid-left)
+            u, v = (a-left)@normal, (b-left)@normal
+            hit = u*v < 0
+            cut = a[hit]+(u[hit]/(u[hit]-v[hit]))[:, None]*(b[hit]-a[hit])
+            cut = cut[(cut[:, 0] > left[0]) & (cut[:, 0] < right[0]) & (cut[:, 2] > left[2])]
+            curve = np.vstack((left, cut[np.argsort(cut[:, 0])], right))
+            length = np.r_[0., np.cumsum(np.linalg.norm(np.diff(curve, axis=0), axis=1))]
+            for suffix, fraction in (("3", .25), ("z", .5), ("4", .75)):
+                xyz = sites[prefix+suffix]
+                expected = [np.interp(fraction*length[-1], length, axis) for axis in curve.T]
+                np.testing.assert_allclose(xyz, expected, atol=1e-9, rtol=0)
+                self.assertLess(measure(xyz, self.vertices[faces], np.eye(4))["distance_mm"], 1e-9)
+            with self.assertRaisesRegex(ValueError, "laterality"):
+                cross_arc(self.vertices, faces, right, mid, left, 1 if prefix == "F" else -1)
 
     def test_wrong_branch_and_asymmetric_fixture(self):
         sites = self.compute()

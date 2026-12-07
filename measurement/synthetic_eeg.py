@@ -44,6 +44,39 @@ def insert_edge_anchor(vertices, faces, point):
     return np.vstack((vertices, point)), np.vstack((faces[~incident], parts)), index
 
 
+def insert_face_anchor(vertices, faces, point):
+    """Insert a known face-interior foot; reject off-plane or nonunique membership."""
+    triangles = vertices[faces]
+    a, b, c = triangles.transpose(1, 0, 2)
+    u, v, w = b-a, c-a, point-a
+    normals = np.cross(u, v)
+    area2 = np.sum(normals*normals, axis=1)
+    beta = np.sum(np.cross(w, v)*normals, axis=1)/area2
+    gamma = np.sum(np.cross(u, w)*normals, axis=1)/area2
+    distance = np.abs(np.sum(w*normals, axis=1))/np.sqrt(area2)
+    hits = np.flatnonzero((distance < 1e-8) & (beta > 1e-10) &
+                          (gamma > 1e-10) & (beta+gamma < 1-1e-10))
+    if len(hits) != 1:
+        raise ValueError("Expected one interior triangle at the cross-arc foot")
+    i, j, k = faces[hits[0]]
+    n = len(vertices)
+    parts = ((i, j, n), (j, k, n), (k, i, n))
+    return np.vstack((vertices, point)), np.vstack((np.delete(faces, hits, axis=0), parts)), n
+
+
+def cross_arc(vertices, faces, left, via, right, anterior_sign):
+    if not (left[0] < 0 < right[0] and abs(via[0]) < 1e-8 and
+            all(p[1]*anterior_sign > 0 for p in (left, via, right))):
+        raise ValueError("Incorrect cross-arc laterality or frontal/parietal feet")
+    vertices, faces, first = insert_face_anchor(vertices, faces, left)
+    vertices, faces, last = insert_face_anchor(vertices, faces, right)
+    arc = upper_section(vertices, faces, first, last, plane_normal=np.cross(right-left, via-left),
+                        superior=[0, 0, 1])
+    if np.linalg.norm(along(arc, .5)-via) > 1e-8:
+        raise ValueError("Cross-arc midpoint does not match its named midline site")
+    return arc
+
+
 def peripheral_arc(vertices, faces, front, back, via, side):
     normal = np.cross(back-front, via-front)
     if side not in (-1, 1) or side*via[0] <= 0:
@@ -71,13 +104,15 @@ def reference_sites(vertices, faces, marks, *, frame):
         ids[label] = hits[0]
 
     sites = {}
+    midpoints = []
     for start, end, normal, fractions in (
         ("Nz", "Iz", [1, 0, 0], {"Fpz": .1, "Fz": .3, "Pz": .7, "Oz": .9}),
         ("LPA", "RPA", [0, 1, 0], {"T7": .1, "C3": .3, "C4": .7, "T8": .9}),
     ):
         arc = upper_section(vertices, faces, ids[start], ids[end], plane_normal=normal,
                             superior=[0, 0, 1])
-        if not np.allclose(along(arc, .5), [0, 0, 104], atol=1e-8, rtol=0):
+        midpoints.append(along(arc, .5))
+        if not np.allclose(midpoints[-1], [0, 0, 104], atol=1e-8, rtol=0):
             raise ValueError("Expected both superior arc midpoints at the fixture apex")
         sites.update((label, along(arc, fraction)) for label, fraction in fractions.items())
     for side, temporal, labels in ((-1, "T7", ("Fp1", "F7", "P7", "O1")),
@@ -85,6 +120,14 @@ def reference_sites(vertices, faces, marks, *, frame):
         curve = peripheral_arc(vertices, np.asarray(faces), sites["Fpz"], sites["Oz"],
                                sites[temporal], side)
         sites.update((label, along(curve, f)) for label, f in zip(labels, (.1, .3, .7, .9)))
+    if np.linalg.norm(midpoints[0]-midpoints[1]) > 1e-8:
+        raise ValueError("Superior arc midpoints disagree at Cz")
+    sites["Cz"] = midpoints[0]
+    for prefix, sign in (("F", 1), ("P", -1)):
+        arc = cross_arc(vertices, np.asarray(faces), sites[prefix+"7"], sites[prefix+"z"],
+                        sites[prefix+"8"], sign)
+        sites[prefix+"3"] = along(arc, .25)
+        sites[prefix+"4"] = along(arc, .75)
     return sites
 
 
@@ -92,9 +135,12 @@ class SyntheticEEGView(Native3D):
     def __init__(self, parent, vertices, faces):
         self.sites = reference_sites(vertices, faces, MARKS, frame="synthetic RAS+ mm")
         super().__init__(parent, {"scalp": vertices[faces]},
-                         caption="Generated scalp only · 14 classic sites + Fpz/Oz construction anchors · no cortical target")
-        self.scale = 1.45
-        self.root.title("Synthetic 10–20 preview · 14 sites + 2 anchors")
+                         caption="Generated scalp only · 19 classic sites + Fpz/Oz construction anchors · no cortical target")
+        self.scale = 1.6
+        self.pitch = -1.25
+        self.yaw = 0
+        self.canvas.configure(width=640, height=440)
+        self.root.title("Synthetic 10–20 preview · 19 sites + 2 anchors")
         table = ttk.Frame(self.root, padding=6)
         table.pack()
         for i, (name, xyz) in enumerate(self.sites.items()):
@@ -103,7 +149,7 @@ class SyntheticEEGView(Native3D):
 
     def draw(self):
         super().draw()
-        self.status.set("Synthetic 10-20 subset · XYZ in RAS+ mm")
+        self.status.set("Synthetic 10-20 · XYZ in RAS+ mm")
         for label, point in self.sites.items():
             x, y = self.project(point)
             self.canvas.create_oval(x-4, y-4, x+4, y+4, fill="#ffe18a", outline="", tags="site")

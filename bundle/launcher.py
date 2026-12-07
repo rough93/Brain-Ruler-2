@@ -401,8 +401,8 @@ def demo(check):
                 viewer.eeg_preview_button.invoke()
                 root.update()
                 eeg = viewer.eeg_preview
-                if not eeg.root.winfo_viewable() or len(eeg.canvas.find_withtag("site")) != 16:
-                    raise RuntimeError("Synthetic EEG preview did not display 14 sites and two anchors")
+                if not eeg.root.winfo_viewable() or len(eeg.canvas.find_withtag("site")) != 21:
+                    raise RuntimeError("Synthetic EEG preview did not display 19 sites and two anchors")
                 if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
                     eeg.root.lift()
                     root.update()

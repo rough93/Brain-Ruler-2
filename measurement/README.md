@@ -286,7 +286,7 @@ Metadata review only. The public release mirrors two archives. MNE identifies th
 
 The FreeSurfer downloading agreement covers data and conditions use on acceptance. This review found neither existing authorization under those terms nor separate data-specific permission covering this subject and the MNE BEM addition. The archives were therefore left unopened. The frame and geometry footer of the outer skin, its smoothing and closure, MRI alignment, and bidirectional endpoints remain unverified. BEM membership alone establishes no tape-navigation coverage. Revisit when documented permission covers both inputs. [FreeSurfer downloading agreement, Part B](https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense)
 
-### Synthetic 10–20 preview (14 sites + 2 anchors)
+### Synthetic 10–20 preview (19 sites + 2 anchors)
 
 The main viewer opens a separate, rotatable scalp-only window for the shipped
 symmetric faceted ellipsoid. Fpz/Fz/Pz/Oz lie at 10/30/70/90% of the superior
@@ -324,14 +324,22 @@ This isolates its 0.5 mm spline subdivision, ordering and sample selection
 from differences in how the two methods derive the feet. It supplies no
 physical accuracy threshold.
 
-The preview counts 14 of the classic 19 scalp sites. Fpz and Oz are
+The preview counts the classic 19 scalp sites. Fpz and Oz are
 separately displayed construction anchors. Historical T3/T4 correspond
 to T7/T8, and T5/T6 to P7/P8. Ear and reference electrodes are outside
 this count. [ACNS Guideline 1, §2.3](https://doi.org/10.1097/WNP.0000000000000308)
 and [Guideline 3, longitudinal montage tables](https://www.acns.org/UserFiles/file/Guideline3-ProposalforStandardMontagestobeUsedinClinicalEEG.pdf).
 
-The five outstanding classic sites are F3/F4, P3/P4 and Cz. Verify the
-frontal/parietal cross-arcs independently and check a uniquely coincident
-midpoint before counting Cz. On the separate asymmetric tape fixture the
-reported central half-points are 3.451 mm apart. The test here deliberately
-stretches one upper arc and requires rejection rather than averaging.
+On the shipped symmetric fixture, the F7–Fz–F8 and P7–Pz–P8 upper
+sections supply F3/F4 and P3/P4 at one and three quarters of the ordered
+world-mm length. Exact feet subdivide their containing triangles. An
+independent edge-intersection calculation orders the convex upper cut by
+RAS X and agrees within 1e-9 mm. Running the pinned Cedalion spline on
+the same three feet gave differences of 0.680/1.085 mm (F3/F4) and
+0.961/0.651 mm (P3/P4). [Cedalion definitions](https://github.com/ibs-lab/cedalion/blob/v26.5.0/src/cedalion/geometry/landmarks.py)
+
+Cz uses the common superior midpoint at (0, 0, 104) mm. The two ordered
+meridians must each bisect at that unique fixture apex and agree within
+1e-8 mm. On the separate asymmetric tape fixture the reported central
+half-points are 3.451 mm apart. The regression stretches one upper arc and
+requires rejection. All 19 positions qualify only on the shipped fixture.
