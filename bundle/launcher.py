@@ -22,6 +22,8 @@ def check_montage(native, folder, capture=None):
     window.root.update()
     _, reference, code = native.session
     doc = synthetic_montage(reference, code)
+    accepted_label = "=Électrode Ω"
+    doc["electrodes"][0]["label"] = accepted_label
     path = Path(folder, "synthetic-montage.json")
     path.write_text(json.dumps(doc))
     with patch("tkinter.filedialog.askopenfilename", return_value=str(path)):
@@ -34,15 +36,16 @@ def check_montage(native, folder, capture=None):
     window.overlay_button.invoke()
     window.root.update()
     overlay = window.overlay
-    if set(overlay.sites) != {"Synthetic A"} or not overlay.root.winfo_viewable():
+    if set(overlay.sites) != {accepted_label} or not overlay.root.winfo_viewable():
         raise RuntimeError("Registered overlay did not isolate accepted sites")
-    np.testing.assert_array_equal(overlay.sites["Synthetic A"], doc["electrodes"][0]["xyz_mm"])
+    np.testing.assert_array_equal(overlay.sites[accepted_label], doc["electrodes"][0]["xyz_mm"])
     output = Path(folder, "montage.csv")
     with patch("tkinter.filedialog.asksaveasfilename", return_value=str(output)):
         window.export_button.invoke()
     with output.open(newline="") as stream:
         good, rejected = csv.DictReader(stream)
-    if (abs(float(good["distance_mm"]) - 8) > 1e-6 or rejected["distance_mm"] != ""
+    if (good["label"] != "'" + json.dumps(accepted_label)[1:-1]
+            or abs(float(good["distance_mm"]) - 8) > 1e-6 or rejected["distance_mm"] != ""
             or good["reference_sha256"] != reference or good["target_mesh_sha256"] != native.mesh_hashes["pial"]
             or good["montage_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest()):
         raise RuntimeError("Montage CSV provenance or distance failed")

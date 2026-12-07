@@ -285,7 +285,7 @@ class MontageWindow:
             if not sites:
                 return
             try:
-                self.overlay = RegisteredScalpView(self.root, self.native.session[0]["scalp"], sites)
+                self.overlay = RegisteredScalpView(self.root, self.native.session[0]["scalp"], sites, self.source_witnesses)
             except ValueError as error:
                 self.status.set(f"Scalp display unavailable · {error}")
                 return
@@ -299,9 +299,11 @@ class MontageWindow:
         self.records = None
         self.export_button.state(["disabled"])
         self.table.delete(*self.table.get_children())
+        self.source_witnesses = {}
         hashes = self.native.mesh_hashes
         try:
-            records = read_montage(path, self.native.session, hashes["scalp"], hashes["pial"])
+            records = read_montage(path, self.native.session, hashes["scalp"], hashes["pial"],
+                                   source_witnesses=self.source_witnesses)
         except INPUT_ERRORS + (AttributeError, OverflowError) as error:
             self.status.set(f"Montage rejected · {error}")
             return

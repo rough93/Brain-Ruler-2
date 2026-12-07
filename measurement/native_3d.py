@@ -157,7 +157,8 @@ def display_scalp(triangles, limit=5000):
 
 
 class RegisteredScalpView(Native3D):
-    def __init__(self, parent, scalp, sites):
+    def __init__(self, parent, scalp, sites, source_witnesses):
+        self.source_witnesses = source_witnesses
         self.sites = sites
         self.original_scalp = scalp
         display = display_scalp(scalp)
@@ -176,7 +177,7 @@ class RegisteredScalpView(Native3D):
             xy = self.depth_faces[:,:,:2]
             bounds = xy.min(axis=1), xy.max(axis=1)
             for name, point in self.sites.items():
-                if self.site_visible(point, bounds):
+                if self.site_visible(self.source_witnesses[name], bounds):
                     x,y = self.project(point)
                     self.canvas.create_oval(x-4,y-4,x+4,y+4,fill="#ffe18a",tags="site")
                     label = self.canvas.create_text(x+7,y,text=name,anchor="w",fill="white",tags="site-label")
