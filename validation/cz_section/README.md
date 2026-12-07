@@ -56,3 +56,35 @@ fixture converges to its analytic pole. On the asymmetric fixture the fixed
 planes give midpoints 3.451 mm apart. Reflection symmetry about the coronal
 plane makes the fixed left–right half-length point the adaptive solution:
 the sagittal cut through it has equal anterior and posterior halves.
+
+### Composing a classical candidate montage
+
+`validation.cz_section.montage.candidate_montage` takes the same explicit
+mesh, evidence, landmarks, seeds and world-mm frame as the default adaptive
+diagnostic. The first of its three agreeing Cz solutions supplies the cue.
+Each row below is a fresh indexed cut. Fractions measure cumulative lengths
+along the ordered segment chain from its first foot.
+
+| Feet | Required intermediate | Fractions and names |
+|---|---|---|
+| Nz → Iz | Cz | .1 Fpz, .3 Fz, .7 Pz, .9 Oz |
+| LPA → RPA | Cz | .1 T7, .9 T8 |
+| T7 → T8 | Cz | .25 C3, .75 C4 |
+| Fpz → Oz | T7 on left / T8 on right | .1 Fp1/2, .3 F7/8, .7 P7/8, .9 O1/2 |
+| F7 → F8 / P7 → P8 | Fz / Pz | .25 F3/P3, .75 F4/P4 |
+
+Original landmarks use the declared source resolution for tip matching.
+Generated feet and intermediate sites must match within 0.0001 mm. Each
+intermediate must occur at a unique chain position between the sampled sites
+flanking it. The intermediate may occur away from half-length on an
+asymmetric head. Odd/even and frontal/posterior labels are checked against
+the declared right/anterior axes through Cz. Input identity, preserved
+coverage and exterior tissue remain caller assertions. Any rejected chain
+aborts the composition.
+
+The returned 19 candidate sites and two construction anchors (Fpz, Oz)
+occupy separate dictionaries. The three refinement diagnostics accompany
+them. Run `python -m unittest validation.cz_section.test_montage` for the
+generated fixtures. Agreement with a second construction on the symmetric
+fixture and rigid-transform checks test implementation consistency. Physical
+site accuracy still requires independent measurements.
