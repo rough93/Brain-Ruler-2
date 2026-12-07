@@ -19,7 +19,7 @@ from scipy.ndimage import binary_erosion
 if __package__:
     from .synthetic_eeg import SyntheticEEGView
     from .route_scene import RouteScene
-    from .native_3d import Native3D
+    from .native_3d import Native3D, RegisteredScalpView
     from .convert_freesurfer import convert, digest as file_digest
     from .registered_montage import read_montage, write_records
     from .volume_examples import NAMES, HEAD_POINTS, write_example
@@ -29,7 +29,7 @@ if __package__:
 else:  # Direct source-script entry point
     from synthetic_eeg import SyntheticEEGView
     from route_scene import RouteScene
-    from native_3d import Native3D
+    from native_3d import Native3D, RegisteredScalpView
     from convert_freesurfer import convert, digest as file_digest
     from registered_montage import read_montage, write_records
     from volume_examples import NAMES, HEAD_POINTS, write_example
@@ -242,6 +242,7 @@ class MontageWindow:
         self.root = root
         self.native = native
         self.records = None
+        self.overlay = None
         root.title("Registered EEG montage · Research geometry")
         panel = ttk.Frame(root, padding=12)
         panel.pack(fill="both", expand=True)
@@ -253,6 +254,9 @@ class MontageWindow:
         self.export_button = ttk.Button(actions, text="Export all rows CSV…", command=self.export)
         self.export_button.pack(side="left")
         self.export_button.state(["disabled"])
+        self.overlay_button = ttk.Button(actions, text="View accepted sites on scalp…", command=self.open_overlay)
+        self.overlay_button.pack(side="left")
+        self.overlay_button.state(["disabled"])
         self.status = tk.StringVar(root, "Choose a montage registered to this structural reference.")
         ttk.Label(panel, textvariable=self.status, wraplength=650).pack(anchor="w")
         columns = ("Electrode", "Status", "Distance (mm)", "Reason")
@@ -274,18 +278,39 @@ class MontageWindow:
             return
         self.load(path)
 
+    def open_overlay(self):
+        if self.overlay is None or not self.overlay.root.winfo_exists():
+            sites = {row["label"]: np.array([row[f"electrode_{axis}_mm"] for axis in "xyz"])
+                     for row in self.records or () if row["valid"]}
+            if not sites:
+                return
+            try:
+                self.overlay = RegisteredScalpView(self.root, self.native.session[0]["scalp"], sites, self.source_witnesses)
+            except ValueError as error:
+                self.status.set(f"Scalp display unavailable · {error}")
+                return
+        self.overlay.root.lift()
+
     def load(self, path):
+        if self.overlay is not None and self.overlay.root.winfo_exists():
+            self.overlay.root.destroy()
+        self.overlay = None
+        self.overlay_button.state(["disabled"])
         self.records = None
         self.export_button.state(["disabled"])
         self.table.delete(*self.table.get_children())
+        self.source_witnesses = {}
         hashes = self.native.mesh_hashes
         try:
-            records = read_montage(path, self.native.session, hashes["scalp"], hashes["pial"])
+            records = read_montage(path, self.native.session, hashes["scalp"], hashes["pial"],
+                                   source_witnesses=self.source_witnesses)
         except INPUT_ERRORS + (AttributeError, OverflowError) as error:
             self.status.set(f"Montage rejected · {error}")
             return
         self.records = records
         valid = sum(row["valid"] for row in records)
+        if valid:
+            self.overlay_button.state(["!disabled"])
         self.status.set(f"{Path(path).name} · {valid} accepted · {len(records)-valid} rejected")
         for row in records:
             distance = f"{row['distance_mm']:.4f}" if row["valid"] else ""

@@ -42,7 +42,7 @@ def unique_keys(pairs):
     return result
 
 
-def batch(session, document, montage_digest, source_digest, target_digest):
+def batch(session, document, montage_digest, source_digest, target_digest, *, source_witnesses=None):
     _, digest, code = session
     if (document["space"] != "NIfTI-RAS+-mm" or document["reference_sha256"] != digest
             or type(document["xform_code"]) is not int or document["xform_code"] != code):
@@ -69,7 +69,7 @@ def batch(session, document, montage_digest, source_digest, target_digest):
         side = electrode.get("side")
         uncertainty = electrode.get("position_uncertainty_mm")
         bounded = type(uncertainty) in (int, float) and 0 <= uncertainty <= sys.float_info.max
-        row = dict(label=csv_text(label), side=csv_text(side) if isinstance(side, str) else "",
+        row = dict(label=label, side=csv_text(side) if isinstance(side, str) else "",
                    position_uncertainty_mm=uncertainty if bounded else "",
                    source_mesh_sha256=source_digest, target_mesh_sha256=target_digest,
                    source_role="scalp electrode", target_role="declared pial mesh",
@@ -98,7 +98,10 @@ def batch(session, document, montage_digest, source_digest, target_digest):
                     (side == "right" and offset <= uncertainty) or
                     (side == "midline" and abs(offset) > uncertainty + 1e-8)):
                 raise ValueError("declared side inconsistent or unresolved within uncertainty")
-            result = measure_surfaces(session, "scalp", xyz, require_unique_target=True)
+            result = measure_surfaces(session, "scalp", xyz, require_unique_target=True,
+                                      include_source_witness=source_witnesses is not None)
+            if source_witnesses is not None:
+                source_witnesses[label] = result["source_witness_mm"]
             row.update(zip(("endpoint_x_mm", "endpoint_y_mm", "endpoint_z_mm"), result["closest_point_mm"]))
             row.update(distance_mm=result["distance_mm"], valid=True)
         except ValueError as error:
@@ -107,16 +110,16 @@ def batch(session, document, montage_digest, source_digest, target_digest):
     return records
 
 
-def read_montage(path, session, source_digest, target_digest):
+def read_montage(path, session, source_digest, target_digest, *, source_witnesses=None):
     raw = Path(path).read_bytes()
     return batch(session, json.loads(raw, object_pairs_hook=unique_keys),
-                 hashlib.sha256(raw).hexdigest(), source_digest, target_digest)
+                 hashlib.sha256(raw).hexdigest(), source_digest, target_digest, source_witnesses=source_witnesses)
 
 
 def write_records(stream, records):
     writer = csv.DictWriter(stream, fieldnames=records[0], lineterminator="\n", quoting=csv.QUOTE_ALL)
     writer.writeheader()
-    writer.writerows(records)
+    writer.writerows(dict(row, label=csv_text(row["label"])) for row in records)
 
 
 def main():

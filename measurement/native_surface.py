@@ -74,12 +74,15 @@ def propose_source(session, source, point):
     return measure(point, session[0][source], np.eye(4), require_unique=True)
 
 
-def measure_surfaces(session, source, point, *, require_unique_target=False):
+def measure_surfaces(session, source, point, *, require_unique_target=False, include_source_witness=False):
     meshes, digest, code = session
     target = {"pial": "scalp", "scalp": "pial"}[source]
-    if measure(point, meshes[source], np.eye(4))["distance_mm"] > 1e-6:
+    source_result = measure(point, meshes[source], np.eye(4))
+    if source_result["distance_mm"] > 1e-6:
         raise ValueError("selected point is off the source surface")
     result = measure(point, meshes[target], np.eye(4), require_unique=require_unique_target)
+    if include_source_witness:
+        result["source_witness_mm"] = source_result["closest_point_mm"]
     return dict(source=source, target=target, source_xyz_mm=list(point), space="NIfTI-RAS+-mm",
                 reference_sha256=digest, xform_code=code, **result)
 

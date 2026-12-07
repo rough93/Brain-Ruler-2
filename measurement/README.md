@@ -343,3 +343,9 @@ meridians must each bisect at that unique fixture apex and agree within
 1e-8 mm. On the separate asymmetric tape fixture the reported central
 half-points are 3.451 mm apart. The regression stretches one upper arc and
 requires rejection. All 19 positions qualify only on the shipped fixture.
+
+In the registered montage results window, **View accepted sites on scalp…**
+opens the loaded scalp in 3D with the accepted input positions and labels.
+Drag to rotate and reveal hidden sites. The display may simplify dense scalp
+meshes. Marker visibility is checked against the original triangles. Replacing
+the montage or loading another native session closes the previous overlay.
