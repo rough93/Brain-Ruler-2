@@ -134,7 +134,7 @@ def reference_sites(vertices, faces, marks, *, frame):
 class SyntheticEEGView(Native3D):
     def __init__(self, parent, vertices, faces):
         self.sites = reference_sites(vertices, faces, MARKS, frame="synthetic RAS+ mm")
-        super().__init__(parent, {"scalp": vertices[faces]},
+        super().__init__(parent, {"scalp": vertices[faces]}, shaded_scalp=True,
                          caption="Generated scalp only · 19 classic sites + Fpz/Oz construction anchors · no cortical target")
         self.scale = 1.6
         self.pitch = -1.25
@@ -151,6 +151,9 @@ class SyntheticEEGView(Native3D):
         super().draw()
         self.status.set("Synthetic 10-20 · XYZ in RAS+ mm")
         for label, point in self.sites.items():
+            if not self.site_visible(point):
+                continue
             x, y = self.project(point)
             self.canvas.create_oval(x-4, y-4, x+4, y+4, fill="#ffe18a", outline="", tags="site")
-            self.canvas.create_text(x+7, y, text=label, anchor="w", fill="white", tags="site-label")
+            self.canvas.create_text(x+7, y, text=label, anchor="w", fill="#182531" if self.solid.get() and self.visible["scalp"].get() else "white",
+                                    font=("TkDefaultFont", 10, "bold"), tags="site-label")
