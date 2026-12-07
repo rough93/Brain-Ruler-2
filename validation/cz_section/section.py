@@ -44,6 +44,10 @@ def match_section(points, edges, eligible, landmarks, pair, *, via, ras_axes,
         raise ValueError("missing superior preference")
     upper /= np.linalg.norm(upper)
 
+    return _ordered_arc(points, edges, eligible, start, end, chord, upper, resolution_mm)
+
+
+def _ordered_arc(points, edges, eligible, start, end, chord, upper, resolution_mm):
     points, edges, eligible = np.asarray(points, float), np.asarray(edges), np.asarray(eligible)
     if (points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all()
             or edges.ndim != 2 or edges.shape[1] != 2 or not len(edges)
