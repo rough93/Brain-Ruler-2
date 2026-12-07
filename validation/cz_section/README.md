@@ -88,3 +88,42 @@ them. Run `python -m unittest validation.cz_section.test_montage` for the
 generated fixtures. Agreement with a second construction on the symmetric
 fixture and rigid-transform checks test implementation consistency. Physical
 site accuracy still requires independent measurements.
+
+### Writing a reproducible local report
+
+From this source checkout, supply a previously verified pair of files and
+the independently recorded lowercase SHA-256 of the exact JSON manifest bytes:
+
+```sh
+python -m validation.cz_section.report --manifest prepared.json \
+  --manifest-sha256 "$VERIFIED_MANIFEST_SHA256" --mesh exterior.npz --output candidate.json
+```
+
+The UTF-8 JSON object has exactly these keys:
+
+| Key | Required content |
+|---|---|
+| schema, units | Literal strings `cz-input-v1`, `mm` respectively |
+| frame | Shared world-frame identifier, 1–80 ASCII letters, digits, dots, underscores or hyphens, beginning with a letter or digit |
+| mesh_sha256 | Lowercase SHA-256 of the exact prepared NPZ bytes, including evidence arrays |
+| ras_axes | Three rows of three finite numbers giving unit right, anterior and superior directions in this frame |
+| resolution_mm | Positive source resolution used for landmark-tip matching |
+| landmarks_mm | Object with exactly Nz, Iz, LPA, RPA, each a finite XYZ triple |
+| seeds_mm | Three distinct crown XYZ triples satisfying the initialization bounds above |
+
+The NPZ contains exactly seven named NumPy arrays. Use scalar Unicode strings
+for `frame`, `units` and `role` (respectively the manifest frame, `mm` and
+`exterior-scalp`). Supply finite real `vertices` (N × 3, world mm) and
+zero-based integer `faces` (M × 3). Supply a boolean vector of length M for
+**each** of `exterior_skin` and `preserved_coverage`, in the original face order.
+True asserts affirmative evidence for that face. Treat unknown as false.
+The preparation author must establish registration, landmark identity and
+coverage externally. Hash checks bind those assertions to the inputs used.
+
+The report contains the hashes, axes, frame, units, source resolution,
+19 candidate XYZs, two construction anchors and the three convergence records.
+Keep reports local when coordinates are sensitive. A complete JSON file is
+linked into a new output name on the same filesystem. An existing destination
+or a filesystem without hard-link support causes the command to fail.
+`python -m unittest validation.cz_section.test_report` creates a temporary
+symmetric fixture, invokes the same command and checks success and rejection.
