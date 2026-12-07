@@ -344,6 +344,14 @@ meridians must each bisect at that unique fixture apex and agree within
 half-points are 3.451 mm apart. The regression stretches one upper arc and
 requires rejection. All 19 positions qualify only on the shipped fixture.
 
+In this generated scene, **Inspect site** selects one of the 19 scalp sites
+and shows its unchanged source XYZ, closest point on the nested synthetic
+target surface, and straight-line 3D distance in mm. Scalp arc length is
+used only to construct the sites. Fpz and Oz remain visible anchors. The
+distance uses the full inner triangles in the common synthetic RAS+ frame
+and requires a unique nearest point. Crown and lateral tests use independent
+supporting-plane witnesses on the convex fixture.
+
 In the registered montage results window, **View accepted sites on scalp…**
 opens the loaded scalp in 3D with the accepted input positions and labels.
 Drag to rotate and reveal hidden sites. The display may simplify dense scalp

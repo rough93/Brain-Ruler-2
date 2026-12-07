@@ -4,9 +4,11 @@ from tkinter import ttk
 import numpy as np
 
 if __package__:
+    from .measure import measure
     from .native_3d import Native3D
     from .upper_section import upper_section
 else:
+    from measure import measure
     from native_3d import Native3D
     from upper_section import upper_section
 
@@ -131,25 +133,61 @@ def reference_sites(vertices, faces, marks, *, frame):
     return sites
 
 
+def site_distances(sites, scalp, inner):
+    """Straight-line distances in the generated meshes' common RAS+ mm frame."""
+    results = {}
+    for label, point in sites.items():
+        if label in ("Fpz", "Oz"):
+            continue
+        if measure(point, scalp, np.eye(4))["distance_mm"] > 1e-8:
+            raise ValueError(f"{label} is off the generated scalp")
+        results[label] = measure(point, inner, np.eye(4), require_unique=True)
+    return results
+
+
 class SyntheticEEGView(Native3D):
-    def __init__(self, parent, vertices, faces):
+    def __init__(self, parent, vertices, inner, faces):
         self.sites = reference_sites(vertices, faces, MARKS, frame="synthetic RAS+ mm")
-        super().__init__(parent, {"scalp": vertices[faces]}, shaded_scalp=True,
-                         caption="Generated scalp only · 19 classic sites + Fpz/Oz construction anchors · no cortical target")
-        self.scale = 1.6
-        self.pitch = -1.25
-        self.yaw = 0
+        self.results = site_distances(self.sites, vertices[faces], inner[faces])
+        super().__init__(parent, {"scalp": vertices[faces]}, shaded_scalp=True, endpoint_labels=("", "Inner"),
+                         caption="Projected segment to inner synthetic target surface · distance measured in 3D · Fpz/Oz are anchors")
         self.canvas.configure(width=640, height=440)
         self.root.title("Synthetic 10–20 preview · 19 sites + 2 anchors")
+        controls = ttk.Frame(self.root)
+        controls.pack()
+        ttk.Label(controls, text="Inspect site").pack(side="left")
+        self.selector = ttk.Combobox(controls, state="readonly", values=sorted(self.results), width=5)
+        self.selector.pack(side="left")
+        self.selector.set("Cz")
+        self.selector.bind("<<ComboboxSelected>>", self.select_site)
+        self.select_site()
         table = ttk.Frame(self.root, padding=6)
         table.pack()
         for i, (name, xyz) in enumerate(self.sites.items()):
-            text = f"{name}   " + ", ".join(f"{0 if abs(x) < .05 else x:.1f}" for x in xyz)
-            ttk.Label(table, text=text, padding=3).grid(row=i//4, column=i%4, sticky="w")
+            coordinates = ", ".join(f"{0 if abs(x) < .05 else x:.1f}" for x in xyz)
+            ttk.Label(table, text=f"{name}   {coordinates}", padding=3).grid(
+                row=i//4, column=i%4, sticky="w")
+
+
+    def reset(self):
+        self.yaw, self.pitch, self.scale = 0., -1.25, 1.6
+        self.draw()
+
+    def select_site(self, event=None):
+        label = self.selector.get()
+        target = self.results[label]["closest_point_mm"]
+        self.points = np.array([self.sites[label], target])
+        self.draw()
 
     def draw(self):
         super().draw()
-        self.status.set("Synthetic 10-20 · XYZ in RAS+ mm")
+        if self.points is not None:
+            label = self.selector.get()
+            source, target = (", ".join(f"{x:.2f}" for x in point) for point in self.points)
+            visibility = "" if self.site_visible(self.points[0]) else " · site behind scalp"
+            self.status.set(f"{label} ({source}) → Inner ({target}) · synthetic RAS+ mm"
+                            f" · {self.results[label]['distance_mm']:.3f} mm{visibility}")
+
         for label, point in self.sites.items():
             if not self.site_visible(point):
                 continue

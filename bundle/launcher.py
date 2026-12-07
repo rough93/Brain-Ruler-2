@@ -417,6 +417,30 @@ def demo(check):
                         or eeg.canvas.type(eeg.canvas.find_withtag("scalp")[0]) != "polygon"
                         or len(eeg.canvas.find_withtag("site-label")) != visible):
                     raise RuntimeError("Synthetic EEG preview did not display 19 sites and two anchors")
+                if eeg.results["Cz"]["distance_mm"] != 20 or len(eeg.results) != 19:
+                    raise RuntimeError("Incorrect crown distance or synthetic site count")
+                if set(eeg.selector["values"]) != set(eeg.sites) - {"Fpz", "Oz"}:
+                    raise RuntimeError("Incorrect synthetic selector labels")
+                eeg.selector.set("C3")
+                eeg.selector.event_generate("<<ComboboxSelected>>")
+                if "15.085 mm" not in eeg.status.get():
+                    raise RuntimeError("Incorrect left central distance")
+                eeg.selector.set("T8")
+                eeg.selector.event_generate("<<ComboboxSelected>>")
+                root.update()
+                selected = eeg.points.copy()
+                for yaw, visible in ((-np.pi/2, False),(np.pi/2, True)):
+                    eeg.yaw, eeg.pitch = yaw, -.2
+                    eeg.draw()
+                    if bool(eeg.canvas.find_withtag("segment")) != visible:
+                        raise RuntimeError("T8 segment visibility disagrees with camera")
+                    np.testing.assert_array_equal(eeg.points, selected)
+                eeg.reset()
+                np.testing.assert_array_equal(eeg.points, selected)
+                eeg.yaw, eeg.pitch = 1.0, -.65
+                eeg.draw()
+                if "12.023 mm" not in eeg.status.get() or not eeg.canvas.find_withtag("segment"):
+                    raise RuntimeError("Synthetic T8 measurement was not displayed")
                 if os.environ.get("BR2_CAPTURE_SYNTHETIC") == "1":
                     eeg.root.lift()
                     root.update()

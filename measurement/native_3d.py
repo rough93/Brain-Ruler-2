@@ -121,7 +121,7 @@ class Native3D:
                 for edge in self.project(self.edges[role]):
                     self.canvas.create_line(*edge.ravel(), fill=color, tags=role)
         self.status.set("Awaiting measurement")
-        if self.points is not None:
+        if self.points is not None and self.site_visible(self.points[0]):
             xy = self.project(self.points)
             self.canvas.create_line(*xy.ravel(), width=3, fill="#ffe18a", tags="segment")
             for (x,y), label, color in zip(xy, self.endpoint_labels, ("#ffae58","#69e2d0")):
